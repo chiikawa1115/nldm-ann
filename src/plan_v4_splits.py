@@ -162,36 +162,47 @@ def validation_table_mask(df: pd.DataFrame, seed: int,
 
 
 def resolve_split(df: pd.DataFrame, manifest: dict, seed: int,
-                  fraction: float = VALIDATION_TABLE_FRACTION) -> np.ndarray:
+                  fraction: float = VALIDATION_TABLE_FRACTION,
+                  table_val_mask: np.ndarray | None = None) -> np.ndarray:
     """'train' / 'validation' / 'test' per row. Test is identical to `resolve_labels`;
-    validation is carved from the training partition at group level (PLAN 7.2)."""
-    labels = resolve_labels(df, manifest).astype(object)
-    train = labels == "train"
+    validation is carved from the training partition at group level (PLAN 7.2).
+    `table_val_mask`: precomputed `validation_table_mask(df, seed, fraction)` (speed only)."""
+    test = resolve_labels(df, manifest) == "test"
     if manifest["mode"] == "leave_one_vt_out":
         val = (df["vt_class"] == validation_vt(manifest, seed)).to_numpy()
+    elif table_val_mask is not None:
+        val = table_val_mask
     else:
         val = validation_table_mask(df, seed, fraction)
-    labels[train & val] = "validation"
-    return labels.astype(str)
+    return np.where(test, "test", np.where(val, "validation", "train"))
 
 
-def assert_validation_disjoint(df: pd.DataFrame, labels: np.ndarray, manifest: dict) -> None:
-    """Validation never touches test groups and is made of whole groups (VT or table)."""
+def _mixed_groups(codes: np.ndarray, member: np.ndarray, within: np.ndarray) -> bool:
+    """True if some group has `member` rows and non-member rows among `within` rows."""
+    n = np.bincount(codes, weights=within)
+    m = np.bincount(codes, weights=member & within, minlength=len(n))
+    return bool(((m > 0) & (m < n)).any())
+
+
+def assert_validation_disjoint(df: pd.DataFrame, labels: np.ndarray, manifest: dict,
+                               codes: np.ndarray | None = None) -> None:
+    """Validation never touches test groups and is made of whole groups (VT or table).
+    `codes`: precomputed `table_codes(df)` (speed only)."""
     is_val, is_test = labels == "validation", labels == "test"
     if not is_val.any():
         raise AssertionError("empty validation partition")
     if manifest["mode"] == "leave_one_vt_out":
-        group = df["vt_class"].to_numpy()
-        if set(group[is_val]) & set(group[is_test]):
+        group = pd.factorize(df["vt_class"])[0]
+        if np.intersect1d(group[is_val], group[is_test]).size:
             raise AssertionError("validation VT overlaps the held-out VT")
-        if pd.Series(is_val[~is_test]).groupby(group[~is_test]).nunique().gt(1).any():
+        if _mixed_groups(group, is_val, ~is_test):
             raise AssertionError("a training VT is split between train and validation")
         return
-    codes = table_codes(df)
-    if manifest["mode"] != "random_point" and set(codes[is_val]) & set(codes[is_test]):
+    codes = table_codes(df) if codes is None else codes
+    if manifest["mode"] != "random_point" and np.intersect1d(codes[is_val], codes[is_test]).size:
         raise AssertionError("validation table overlaps a test table")
     # Within each table, the non-test points are all train or all validation.
-    if pd.Series(is_val[~is_test]).groupby(codes[~is_test]).nunique().gt(1).any():
+    if _mixed_groups(codes, is_val, ~is_test):
         raise AssertionError("a table is split between train and validation")
 
 

@@ -106,6 +106,18 @@ python scripts/plan_v4_w2.py
   逐 byte 相同；`git status` 若顯示 `experiments/plan_v4/manifests/` 有變動，**停下來回報**，
   不要 commit。（`manifest_index.json` 只有 provenance 欄位會不同，屬正常。）
 - 約 10 分鐘、需約 6 GB RAM。
+- **2026-12-03 起（commit `2a6ac12` 之後）的例外**：特徵表拿掉原始 `related_pin_cap_ff`，
+  manifests 新增 `validation_rule` 與 `validation_rows_by_seed`，並在建快取後驗證全量衝突數。
+  因此**第一次**在新程式上重跑時：
+  - `experiments/plan_v4/manifests/` 會有變動，這是預期的；確認每個檔案只多了上述兩個欄位後，
+    把新的 manifests commit 回 git（之後的重跑才恢復「逐 byte 相同」的規則）。
+  - 快取檔名的程式 hash 會改變，preflight 不再和舊的 `feature_cache_reference.json` 比對
+    （程式 hash 不同時自動跳過）；請把這次產生的快取 JSON 複製成新的
+    `feature_cache_reference.json` 一併 commit。
+  - 預計約 15–20 分鐘、峰值約 8 GB RAM（多了每個 seed 的 validation 檢查約 6 分鐘，
+    以及衝突檢查約 1 分鐘）。
+  - 結尾必須看到 `M0-01 PASS: zero feature conflicts on the full mainline`；
+    若出現 `M0-01 FAIL`，快取仍會寫出，停下來回報衝突列數。
 - 檔名裡的「程式 hash」是特徵程式碼的 SHA-256（換行已統一），所以只要程式碼相同，
   兩台的檔名就相同。
 

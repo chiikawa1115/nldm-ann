@@ -30,7 +30,8 @@ from conflict_report import _conflict_mask, _row_hash  # noqa: E402
 from plan_v4_features import build_v4_feature_frame, column_groups  # noqa: E402
 from plan_v4_splits import (  # noqa: E402
     assert_group_disjoint, assert_validation_disjoint, e1_manifests, e2_manifests,
-    e3_manifests, e4_manifests, l0_table_sample, resolve_labels, resolve_split,
+    SEEDS, e3_manifests, e4_manifests, l0_table_sample, resolve_labels, resolve_split,
+    table_codes, validation_table_mask,
 )
 
 FEATURE_CODE = ["src/features.py", "src/arc_features.py", "src/plan_v4_features.py",
@@ -90,6 +91,9 @@ def main() -> None:
                  + e4_manifests(sha))
     args.out_dir.mkdir(parents=True, exist_ok=True)
     index, checks = [], []
+    # Computed once: table codes and per-seed table validation masks (else ~2 h for E3).
+    codes = table_codes(rows)
+    table_val = {seed: validation_table_mask(rows, seed) for seed in SEEDS}
     for manifest in manifests:
         labels = resolve_labels(rows, manifest)
         assert_group_disjoint(rows, labels, manifest)
@@ -98,8 +102,8 @@ def main() -> None:
             raise AssertionError(f"degenerate split: {manifest}")
         validation_rows = {}
         for seed in manifest.get("train_seeds", [manifest.get("split_seed")]):
-            split = resolve_split(rows, manifest, seed)
-            assert_validation_disjoint(rows, split, manifest)
+            split = resolve_split(rows, manifest, seed, table_val_mask=table_val[seed])
+            assert_validation_disjoint(rows, split, manifest, codes=codes)
             validation_rows[str(seed)] = int((split == "validation").sum())
         tag = {"E1": lambda m: f"seed{m['split_seed']}_r{int(m['point_test_ratio'] * 100)}",
                "E2": lambda m: m["heldout_vt"],
