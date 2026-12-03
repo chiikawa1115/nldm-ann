@@ -1,0 +1,295 @@
+# Experiment Plan：階層式模型合併與 Sign-off 安全的 NLDM Delay 預測
+
+**Problem**：標準元件庫（standard cell library）的 NLDM timing characterization 需針對每個 cell、drive strength、VT 與 PVT corner 產生大量 7×7 delay tables（ASAP7 combinational 主線即達 122,020 張 tables / 5,978,980 rows）。單表 MLP（per-table L0）因 49 點樣本過少已證實劣於 bilinear LUT（Nangate45 負結果）；而現有跨條件模型（如 LIBMixer）依賴同 cell 的 reference library、未分析合併粒度與負遷移、未保證物理單調性，且僅提供點預測而缺乏 sign-off 安全邊界。
+
+**Thesis statement**：在補齊 arc-level 狀態特徵（`when`、`related_pin`、`timing_sense`）消除 95.46% 特徵衝突後，將 ASAP7 combinational NLDM delay model 階層式合併為 per-function-type（L1）與 per-family（L2），並結合經 golden 驗證的硬性物理約束與 group-disjoint conformal early/late 區間，能在大幅縮減模型數的同時維持 non-inferior 精度、實現跨 VT/size 泛化，並在 OpenSTA path-level 驗證中提供無物理違例且可量化悲觀代價的 sign-off 安全邊界。
+
+**Date**：2026-12-03（依據 `PLAN_v4_HIERARCHICAL_MERGE_SIGNOFF.md` v4.2、`RESEARCH_CONTRACT.md`、`LITERATURE_NOTES.md`、`HANDOFF.md` 與 `RESULTS_GLOBAL_ANN_RIDGE_COMPARISON.md` 彙整）
+
+---
+
+## 現況稽核摘要（計畫啟動前必讀）
+
+在開始任何 v4 訓練前，必須誠實盤點「目前已有什麼證據」與「哪些仍完全空白」：
+
+- **已完成且可引用為動機／前處理證據**：
+  1. Nangate45 Experiment A v2 負結果（per-table 64×64 MLP 在各 sparsity 均劣於 regular-grid bilinear LUT）。
+  2. ASAP7 Plan v4 W1 資料查核（VERIFIED-DATA）：86 個 combinational function types（39 多 size、47 單 size）、`when`+`related_pin` 消除 95.46% 特徵衝突（5,707,315 → 0 rows）、7 項物理規則之 golden 遵守率與 slew 違反集中於 160→320 ps（59%）之分布。
+  3. 舊版 42 維特徵 Global ANN vs Global Ridge 10-run 配對比較（`RESULTS_GLOBAL_ANN_RIDGE_COMPARISON.md`）：ANN 在 random-point / unseen-cell macro MAE 均顯著低於 raw-domain linear Ridge（13.06 vs 67.82 ps；22.33 vs 77.12 ps），但該批模型受 95.46% 特徵衝突汙染、混合 delay+transition、含 SEQ，且 ANN macro P99RE 仍達 103.28%–167.61%，**不可直接用來支撐 v4 的任何主線主張**。
+
+### 1. 目前完全沒有實驗支撐的主張（Zero-Evidence Claims）
+
+| 主張（來源） | 目前證據狀態 | 缺口說明 |
+|---|---|---|
+| **H1（合併不劣化 + 跨 VT/size 勝過縮放）**（PLAN v4 §3） | **無支撐** | 尚未訓練任何 v4 L0/L1 模型，也尚未執行 VT/drive-strength 比例縮放、Ridge-log、LightGBM 或 Ridge+。 |
+| **H2（L2 精度損失集中於少數負遷移 types）**（PLAN v4 §3） | **無支撐** | 尚未訓練任何 L2（per-family）模型，無 per-type error 分解。 |
+| **跨 VT（E2）與跨 size（E3）泛化能力**（PLAN v4 RQ2） | **無支撐** | 舊 40 runs 只有 `unseen_cell`（混雜 topology 與 size）與 `unseen_corner`，沒有 `leave-one-VT-out` 與 `leave-one-size-out`。 |
+| **H3（亮點 A：硬約束使違反率降為 0 且 MAE 增幅 ≤ 5%）**（PLAN v4 §6） | **無支撐** | 僅有 W1 對 golden library 的統計，尚未實作 monotonic 架構／penalty，也不知無約束 ANN 的實際 violation rate。 |
+| **H4（亮點 B：Conformal 達名目 coverage ±1% 且 OpenSTA 零漏報）**（PLAN v4 §7） | **無支撐** | 尚未實作 quantile heads、group-disjoint conformal，也無任何 `.lib` 寫回或 OpenSTA 執行紀錄。 |
+| **「本模型已具備 sign-off 實用精度」**（隱含宣稱） | **無支撐（甚至已有反證警訊）** | 舊 Global ANN 的 macro P99RE 超過 100%，在補齊 v4 特徵並驗證新誤差前，不得宣稱高精度。 |
+
+### 2. 尚未被排除的反向解釋（Unruled-Out Alternative Explanations）
+
+1. **「ANN 勝過 Ridge 只是因為比較對象太弱（未做 log 轉換、未用 GBDT、未用工業界 reference scaling / Ridge+）」**（Anti-claim A1）
+2. **「L1/L2 精度比舊 Global ANN 好，只是因為補上 `when`/`related_pin` 消除了 95.46% 衝突，而非階層式合併本身的效果」**（Anti-claim A2）
+3. **「跨 VT 泛化其實暗中靠 target VT 的 pin capacitance 洩漏資訊」**（Anti-claim A3；舊 40 runs 未套用 reference pin cap 規則）
+4. **「L2 輸給 L1 只是因為單一 family 模型參數量太小（under-parameterized），而非結構性負遷移」**（Anti-claim A4）
+5. **「L2 的整體 micro 指標被佔 95.06% rows 的 AO/OA 掩蓋，小 family（INVBUF 0.73%、SIMPLE 4.21%）實際上崩壞」**（Anti-claim A5）
+6. **「Conformal 在 held-out VT/size 分布偏移下違反 exchangeability 而失效，或為了達標導致區間過寬、OpenSTA 誤報率過高而無實用價值」**（Anti-claim A6）
+7. **「無約束 ANN 本來就幾乎不違反 load/corner 約束，或 soft penalty 就夠了，不需要硬性 monotonic 架構」**（Anti-claim A7）
+8. **「Table-level 誤差小不代表 STA path-level 正確；且 `.lib` 用 golden transition 掩蓋了 slew 傳播誤差」**（Anti-claim A8）
+
+### 3. 現有計畫中建議刪減的實驗（Recommended Cuts from PLAN v4）
+
+| 現有計畫項目 | 建議處置 | 刪減理由 |
+|---|---|---|
+| **E4（Leave-one-corner-out）全量（L1/L2 × 3 corners × 5 seeds）** | **Cut（移出主線；附錄最多留 1 組 L2 leave-TT-out）** | 3 corner 的 P/V/T 完全共線；leave-FF/SS-out 是兩點外插且不納入 gate，跑全量 L1/L2 耗時卻無法得出可辯護的 PVT 結論。 |
+| **E1 holdout = 0.2** | **Cut（僅保留 holdout = 0.5）** | 7×7 table 僅 49 點，holdout 0.2（39 點訓練）過於寬鬆且與 0.5 重複；刪去可立即砍半 E1（含 L0）算力。 |
+| **E3 中 22 個僅 2-size 的 types（44 個純外插 folds）** | **Cut（E3 聚焦於 ≥3 sizes 的 17 個 types）** | 僅 2 種 size 的 type 只能 1 點外推另 1 點，毫無統計與方法比較價值；聚焦 ≥3 sizes 可保留全部 ~42 個內插 folds 並節省 ~37% E3 算力。 |
+| **L0 全量 2,000 tables × 5 seeds（10,000 個 MLP）** | **Trim 為分層抽樣 300–400 tables × 5 seeds**（2026-12-03 審查後由 3 seeds 改回 5） | L0 僅作 E1 random-point 基準，且已有 Nangate45 負結果。統計審查指出 3 seeds（df=2）的 t 臨界值 4.303 比 5 seeds 的 2.776 寬 1.55 倍，容易讓 L0→L1 gate 假 FAIL，且 L0/L1 seed 數不同無法完整配對，故 seeds 維持 5，只縮減 tables 數。 |
+| **延伸 C（跨 VT few-shot）、L3 全量 5-seed、SEQ family、GF180 / IHP SG13G2** | **Cut（列為 Future Work）** | 超過碩士論文聚焦上限（`MAX_PRIMARY_CLAIMS = 2`），且在主線 W2–W8 尚未啟動前會嚴重分散精力。 |
+| **舊 42 維特徵之補跑（unseen_corner / joint_unseen Ridge）** | **Cut** | 既有 10-run 結果已足作歷史動機；舊特徵含 95.46% 衝突，不值得再投入算力。 |
+| **Target 變換 4 選 1 全量矩陣搜索** | **Trim 為 M0 Pilot（3–5 types）單次鎖定** | 僅在 sanity/pilot 階段比較 raw z-score / signed log / shifted log，選定 1 種即鎖定，不帶入全量實驗。 |
+
+---
+
+## Claim Map
+
+> 依 `MAX_PRIMARY_CLAIMS = 2` 原則，將 PLAN v4 的 4 個 RQ 收斂為 **1 個核心主張（C1）+ 1 個支撐主張（C2）**，且 C2 嚴格以 C1 達標為前置 gate。
+
+| Claim | Why It Matters | Minimum Convincing Evidence | Linked Blocks |
+|---|---|---|---|
+| **C1（Primary）：階層式合併與跨條件泛化**<br>在消除 95.46% arc 特徵衝突後，將 delay model 從 L0（122,020 models）階層式合併至 L1（86 models）與 L2（4 models），能在 random-point 維持 non-inferior 精度，在 held-out VT 與 multi-size 內插展現跨條件泛化並優於無 reference 的最強簡單模型，且能明確定位負遷移來源。 | 解決 NLDM characterization 模型數爆炸與單表資料不足的雙重瓶頸，並回答 LIBMixer 未探討的合併粒度與無 reference 跨條件泛化問題。 | 1. E1（holdout 0.5）：L0→L1（及通過 gate 時之 L1→L2）macro MAE 比值之 paired 95% CI 上界 ≤ 1.10；同時揭示模型數／參數量 Pareto 取捨與負遷移 types。<br>2. E2（leave-one-VT-out）與 E3（≥3 sizes 內插）：無 reference ANN 穩定勝過 `Ridge-log`，並與 `LightGBM` 及有 reference 的 `Ratio Scaling` / `Ridge+` 誠實對照（標註資訊不對等）。 | Block 1, Block 2 |
+| **C2（Supporting）：物理一致性與 Sign-off 安全邊界**<br>在合併模型上施加經 golden 驗證的硬性物理約束（load 單調、corner 排序）與 group-disjoint split conformal early/late 區間，可在 nominal MAE 增幅 ≤ 5% 下將硬約束違反率降至 0%，並在 OpenSTA path-level 驗證中提供可量化悲觀代價的模型誤差安全邊界。 | 彌補純 ML 點預測無法直接用於 STA sign-off 的實務缺口（物理違反會導致 STA 行為異常，點誤差會造成 setup/hold 漏報）。 | 1. 硬約束版本之 load 單調與 corner 排序 violation rate 均為 0%，且 nominal MAE 較無約束版本增加 ≤ 5%。<br>2. E1 conformal 區間在 test 上達名目 coverage（setup 99% / hold 99.9%，誤差 ±1%），並誠實揭露 E2 分布偏移下的 coverage 變化與區間寬度。<br>3. OpenSTA（`ibex` 或 `aes`，啟用 CRPR）讀入無錯誤，報告漏報違例數（目標 0）與誤報悲觀代價。 | Block 3, Block 4, Block 5 |
+
+---
+
+## Anti-claims and how each is ruled out
+
+| Anti-claim | Ruled out by | Block |
+|---|---|---|
+| **A1**：ANN 的優勢只來自比較對象太弱（未用 log-domain 線性模型、GBDT，或工業界 reference scaling / Ridge+）。 | 與無 reference 最強簡單基準（`Ridge-log`、`LightGBM`）在同資訊下對決，並與有 reference 實務基準（`Ratio Scaling`、`Ridge+`）分組比較且明示資訊不對等；若 ANN 未勝出則收窄主張。 | Block 1, Block 2 |
+| **A2**：合併模型的精度提升其實來自補齊 `when`/`related_pin` 消除 95.46% 衝突，而非合併（資料共享）本身。 | L0、L1、L2 全部使用**同一套 v4 無衝突特徵**，於相同 E1 manifest 比較，將特徵修復效應與合併粒度效應完全分離。 | Block 1 |
+| **A3**：跨 VT 泛化暗中靠 held-out VT 的 pin capacitance 洩漏資訊。 | E2 主線強制使用 reference VT（RVT；held-out 為 RVT 時用 LVT）之 pin cap，並做「完全不含 pin cap」消融與「VT one-hot 負對照」。 | Block 2 |
+| **A4**：L2 劣於 L1 只是因為單一 family 模型容量不足（under-parameterized），而非負遷移。 | 在 Block 1 加入 capacity-matched L2 消融（加大 L2 hidden size 使容量顯著提升），檢查失敗 types 是否仍集中於相同 topology/arc 族群。 | Block 1 |
+| **A5**：L2 的表現被佔 95.06% rows 的 AO/OA 掩蓋，小 family（INVBUF、SIMPLE）表現崩壞。 | 強制執行「無加權 vs type 等權重抽樣」消融，並分 family 報告 macro MAE 與 P99RE。 | Block 1 |
+| **A6**：Conformal 在 held-out 分布偏移下失效，或為了達標導致區間過寬、OpenSTA 誤報率過高而無實用價值。 | 分開評估 E1（table-disjoint）與 E2（VT-disjoint）之 empirical coverage 與區間寬度，對照固定 margin 基準，並在 OpenSTA 量化漏報數 vs 誤報數（悲觀代價）。 | Block 4, Block 5 |
+| **A7**：無約束 ANN 本來就幾乎不違反物理約束，或 soft penalty 就足夠，不需要硬性 monotonic 架構。 | 進行三方消融：Unconstrained vs Soft-Penalty-Only vs Hard-Monotonic + Soft-Penalty，直接比較 violation rate 與 nominal MAE 代價。 | Block 3 |
+| **A8**：Table-level 精度不代表 STA path-level 結果；且 `.lib` 使用 golden transition 掩蓋 slew 傳播誤差。 | 以真實 OpenROAD ASAP7 電路跑 OpenSTA（啟用 CRPR），呈現 path slack / WNS / TNS 與違例端點一致性；並在論文明確揭露 golden transition 假設為誤差下界限制。 | Block 5 |
+
+---
+
+## Storyline
+
+- **Main text must prove（5 個 Core Blocks，全為 MUST-RUN）**：
+  1. **Block 1（Main anchor + Granularity isolation）**：在 v4 無衝突特徵下，L0 → L1 → L2 的 E1（holdout 0.5）精度、模型數／參數量取捨、L2 權重與容量消融，以及負遷移分解。
+  2. **Block 2（Strongest simple model + Generalization boundary）**：E2（leave-one-VT-out，標註內插 vs 外插）與 E3（≥3 sizes 內插／外插分開報告）上，L1/L2 與 `Ridge-log`、`LightGBM`、`Ratio Scaling`、`Ridge+` 的對決，加上 pin cap 與 VT 編碼消融。
+  3. **Block 3（Novelty isolation — Highlight A）**：物理一致性三方消融（無約束 vs soft penalty vs hard monotonic），驗證 load/corner 0% 違反率與 ≤ 5% MAE 代價，及 slew 大值區與有效操作區分層表現。
+  4. **Block 4（Novelty isolation — Highlight B）**：Quantile + group-disjoint conformal 區間在 E1 與 E2 的 coverage、區間寬度、方向性尾端誤差與硬約束保留率。
+  5. **Block 5（Downstream STA & Failure analysis）**：寫回 `.lib` 並於 OpenSTA（`ibex` 或 `aes`，CRPR 開啟）驗證 setup/hold slack、漏報 vs 誤報代價，並剖析最差 cell families 與失敗模式。
+
+- **Appendix can support（NICE-TO-HAVE / 背景佐證）**：
+  - 歷史動機證據：Nangate45 per-table 負結果摘要、W1 95.46% 衝突與 6.1 golden 約束審計表、舊 42 維特徵 Global ANN vs Ridge 10-run 配對結果（含 seed 23 分析）。
+  - 選做診斷（僅在 M4 完成後有餘裕時補跑）：L2 單一 `leave-TT-out` 內插（1 corner fold）、E5 Pareto 圖上的 L3 單 seed 參考點。
+  - 完整 per-type error 明細表與逐 seed 95% CI 附表。
+
+- **Intentionally cut（明確刪減，不進入實驗排程）**：
+  - E4 `leave-FF-out` / `leave-SS-out` 與所有 L1 E4 runs（P/V/T 共線、兩點外插）。
+  - E1 holdout = 0.2（與 0.5 重複）。
+  - E3 僅 2 種 size 的 22 個 types（純 1-to-1 外插）。
+  - L0 2,000 tables × 5 seeds 全量（縮減為 300–400 tables × 5 seeds）。
+  - 延伸 C（few-shot VT 校準）、SEQ family、GF180 / IHP SG13G2 外部驗證、舊 42 維特徵補跑。
+
+---
+
+## Experiment Blocks
+
+> **共用規範（所有 Blocks 適用）**：
+> - **資料集**：ASAP7 combinational 4 families（SIMPLE、AO、OA、INVBUF；167 `cell_base`、86 function types、122,020 delay tables、5,978,980 rows），目標為 delay（`cell_rise`、`cell_fall`）。
+> - **共用特徵（v4 無衝突特徵）**：`log_slew`、`log_load`、corner ordinal（FF=0/TT=1/SS=2；**不另外輸入 V、T**：3 個 corner 的 P/V/T 完全共線，V、T 不提供額外資訊，且會讓 corner 單調約束被繞過，見 Block 3）、drive strength、pin cap（依 Block 規則）、VT ordinal（SLVT=0 < LVT=1 < RVT=2 < SRAM=3）、rise/fall、`timing_sense` one-hot、`when` 固定長度 side-input 狀態、`related_pin` canonical role；L2 另加 Boolean 結構與 function type 描述子。禁止 cell/type ID embedding。
+> - **近零 delay 規則（2026-12-03 鎖定）**：既有 `metrics.py` 只排除 |y| ≤ 機器 epsilon，**沒有**物理底線。v4 規定：relative error（含 P90/P99RE）只在 **|y_true| ≥ 1 ps** 的點上計算；|y_true| < 1 ps 的點（含負 delay）改報 MAE 與 max absolute error，並報告其佔比。M0-01 完成後先統計 < 1 ps 的列數，若超過 1% 再重新檢討門檻；門檻一經鎖定不得依結果調整。負 delay（4,280 rows）的 target 變換規則於 M0-03 鎖定。
+> - **防洩漏**：所有 split 在 group/table 層完成後才展開；normalization、超參數、early stopping、conformal calibration 皆禁止觸及 test labels。
+> - **Seeds**：所有模型（含 L0）一律 5 seeds（`11, 23, 37, 53, 71`）。
+> - **Validation（2026-12-03 實作於 `src/plan_v4_splits.py::resolve_split`）**：validation 一律從 train partition 以 group 為單位切出，test partition 不變。E1、E3、E4：以 seed 決定的約 10% **整張 table** 為 validation（E1 中這些 table 的 train 點成為 validation，test 點仍為 test）。E2：從訓練用的 3 個 VT 中依 seed 輪替留出 1 個 VT。E3 不採 leave-one-size-out validation，因為 3-size types 再扣掉 1 個 size 後只剩 1 個訓練 size；因此 E3 的 early stopping 反映的是 table 層級而非跨 size 的誤差，列為限制。
+
+### Block 1: 階層式合併粒度、負遷移與 L2 平衡消融（E1 Random-Point）
+- **Claim tested**：C1（RQ1、H1 前半、H2）；排除 A1（E1 部分）、A2、A4、A5。
+- **Why this block exists**：建立 v4 無衝突特徵下的主錨點（main anchor），檢驗從 L0 → L1 → L2 合併是否維持 non-inferior 精度，並量化模型數／參數量取捨與負遷移來源。
+- **Data / split**：E1 random-point（**僅 holdout = 0.5**），每張 7×7 table 內以固定 seed 切分 train/test，validation 依共用規範以整張 table 切出（確保 L0/L1/L2 與所有 baselines 共用完全相同的 test 點）。L0 在分層抽樣之 300–400 張代表性 tables（覆蓋 4 families × 86 types）上評估；L1/L2 報告全量 122,020 tables 及 L0 抽樣交集兩組結果。
+- **Compared systems（3 Baseline Families）**：
+  - 無 reference：`L1 MLP`（86 models）、`L2 MLP`（4 models，比較「無加權」vs「type 等權重」及「capacity-matched 加大版」）、`Ridge-log`、`LightGBM`。
+  - 單表／插值基準：`L0 per-table MLP`（抽樣 tables）、`bilinear LUT`（同表訓練點插值，標註僅適用於 E1）。
+  - 有 reference：`Ridge+`（以同表訓練點 bilinear 結果為 reference，標註資訊量）。
+- **Metrics**：
+  - 決定性指標：per-cell macro MAE、micro MAE、RMSE、P50/P90/P99 relative error、R²（全體與分 family：SIMPLE/AO/OA/INVBUF）。
+  - 成本指標：模型數、總參數量、單次推論延遲（ms / 10k points）、訓練時間。
+  - 診斷指標：L1 vs L2 per-type MAE ratio 分布（列出最差 10 個負遷移 types）。
+- **Setup**：L0/L1/L2 均採小型 MLP（2–3 層 × 32–128），L2 capacity-matched 消融測試 3–4 層 × 256；超參數僅由 validation loss 挑選；5 seeds。
+- **Statistics**：Mean ± SD、paired seed difference 與 95% t-CI；明註 5 seeds 共享相同底層 library，CI 屬描述性區間。
+- **Success criterion**：
+  - **L0 → L1 Gate**：在 L0 抽樣交集上，L1/L0 macro MAE 比值之 paired 95% CI 上界 ≤ 1.10（PASS）。
+  - **L1 → L2 Gate**：全量上 L2/L1 macro MAE 比值之 paired 95% CI 上界 ≤ 1.10（PASS）；若 FAIL 則停在 L1 並將負遷移分解作為 RQ1 核心發現。
+  - 無 reference L1/L2 顯著優於 `Ridge-log`，且對 `LightGBM` 展現可比或更佳之精度／部署成本比。
+- **Failure interpretation**：若 L0→L1 gate 失敗，檢查 `when`/`related_pin` 編碼或 target 縮放是否仍有殘餘衝突；若 L1→L2 失敗但 L0→L1 成功，此非研究失敗，直接以 L1 為主要合併層級，將「哪些 family/types 不宜跨 topology 合併」作為重要貢獻報告。
+- **Table / figure target**：第 4 章 Table 1（E1 精度與 baseline 總表）、Fig. 1（E5 合併粒度 Pareto 圖：模型數／參數量 vs macro MAE）、Fig. 2（L1→L2 per-type 負遷移長條圖）。
+- **Priority**：**MUST-RUN**
+
+### Block 2: 跨 VT 與跨 Size 泛化邊界與最強簡單基準對決（E2 & E3）
+- **Claim tested**：C1（RQ2、H1 後半）；排除 A1、A3。
+- **Why this block exists**：驗證合併模型在**完全沒有 target table**（因此不存在 LUT）的跨條件場景中是否真正泛化，並與工業界最直接的替代方案（`Ratio Scaling`、`Ridge+`）及最強無 reference tabular 模型（`Ridge-log`、`LightGBM`）正面交鋒。
+- **Data / split**：
+  - **E2（Leave-one-VT-out）**：4 folds 輪替（SLVT、LVT、RVT、SRAM），group-disjoint by VT。**明確標註內插 vs 外插**：held-out LVT / RVT 為 **VT 軸內插（interpolation）**；held-out SLVT / SRAM 為 **VT 軸外插（extrapolation）**，分開彙整。Pin cap 強制用 reference VT（RVT；held-out 為 RVT 時用 LVT）。
+  - **E3（Leave-one-size-out）**：聚焦於 **≥ 3 sizes 的 17 個 function types**（涵蓋全部 ~42 個**內插 folds**，外加端點**外插 folds**，兩者嚴格分開報告）。Pin cap 使用該 cell 本身值（明文揭露來自 characterization）。
+- **Compared systems**：
+  - 無 reference（資訊對等）：`L1 MLP`、`L2 MLP`（視 Block 1 gate）、`Ridge-log`、`LightGBM`。
+  - 有 reference（**明示資訊不對等**：額外取得同 cell 的 reference table）：`VT/Size Ratio Scaling`（`k × delay_ref`）、`Ridge+`（log-domain reference residual）。
+  - **縮放係數來源（2026-12-03 鎖定，禁止用 held-out 資料估計）**：
+    - `k_vt`（E2）：held-out VT 在訓練資料中完全不存在，無法從訓練集估計。改採業界實務：假設新 VT 只特性化一小組**校準 cell**（固定為每個 family 1 個最小 drive 的 cell，於 M1 前寫死清單），以這組 cell 在 held-out VT 與 reference VT 的 delay 比值中位數作為 `k_vt`（per table type）。校準 cell **從 E2 的評分中排除**（ANN 與所有 baselines 一致排除），並明標此 baseline 額外取得少量 held-out VT 特性化資料。
+    - `k_size`（E3）：只用同 type 的**訓練 sizes**，對每個 (slew, load) 格點擬合 delay ≈ a + b / size，再內插／外推到 held-out size；不使用 held-out size 的任何值。
+  - 內部消融（E2）：`VT ordinal` vs `VT one-hot`（負對照）；`reference pin cap` vs `no pin cap`。
+- **Metrics**：Per-cell macro MAE、micro MAE、P90/P99RE、R²，分別按「內插 vs 外插」與「per-family」報告；E3 另報告 per-type 分布。
+- **Setup**：沿用 Block 1 鎖定之架構與 target 變換；validation 依共用規範（E2 從訓練用 3 個 VT 依 seed 輪替留出 1 個；E3 為整張 table）；5 seeds。
+- **Statistics**：E2 以（seed × held-out VT fold）為配對單位，分別對內插（2 folds × 5 seeds）與外插（2 folds × 5 seeds）報告 paired difference 與 95% CI（明註 fold 間共享 cells，非完全獨立）。
+- **Success criterion**：
+  - 無 reference ANN 在 E2 內插與 E3 內插均顯著優於 `Ridge-log`，且與 `LightGBM` 具競爭力；VT ordinal 顯著優於 VT one-hot；移除 pin cap 後不致完全崩壞（證明非純洩漏）。
+  - 與有 reference 的 `Ratio Scaling` / `Ridge+` 比較時，無論勝負皆如實呈現；若無 reference ANN 輸給有 reference scaling，則明確界定貢獻為「零 reference table 下的泛化能力」。
+- **Failure interpretation**：若無 reference ANN 在 E2 外插（SLVT/SRAM）或 E3 端點外插表現明顯惡化，誠實界定方法適用邊界為「內插區間」；若在 E2 內插也輸給 `Ridge-log` 或 `LightGBM`，則必須在進入 Block 3–5 前重新檢視特徵或收窄「深度學習優勢」主張。
+- **Table / figure target**：第 4 章 Table 2（E2 跨 VT 內插／外插與無/有 reference 總表）、Table 3（E3 跨 size 內插／外插結果）、Fig. 3（pin cap 與 VT 編碼消融圖）。
+- **Priority**：**MUST-RUN**
+
+### Block 3: 物理一致性約束隔離消融（亮點 A）
+- **Claim tested**：C2（RQ3、H3）；排除 A7。
+- **Why this block exists**：證明硬性物理約束結構（針對 golden 遵守率 ≥ 99.9% 的 load 單調與 corner 排序）確有必要且代價可控，同時妥善處理 slew 單調的 1.64% golden 例外（特別是 160→320 ps 佔 59% 的特性）。
+- **Data / split**：採用通過 Block 1 gate 之主模型層級（L1 及／或 L2），於 E1（holdout 0.5）與 E2（leave-one-VT-out）評估；5 seeds。
+- **Compared systems（3-way ablation）**：
+  1. `Unconstrained MLP`（無約束基準）
+  2. `Soft-Penalty-Only MLP`（load、corner、VT、slew 皆用懲罰項）
+  3. `Hard-Monotonic + Soft-Penalty MLP`（主方法：對 `log_load` 與 `corner_ordinal` 採非負權重／monotonic 結構；**模型不輸入 V、T**，因此 corner 單調無法經由無約束的 V/T 分支被抵銷（2026-12-03 審查修正），對 VT 採 pairwise ranking penalty，對 slew 採分區 soft penalty，避免強壓 160→320 ps 之真實非單調區）。
+- **Metrics**：
+  - 約束指標：load 單調 violation rate（目標 0%）、corner 排序 FF≤TT≤SS violation rate（目標 0%）、VT 排序 violation rate、slew 單調 violation rate（分層報告 slew ≤ 160 ps vs 160→320 ps，對照 golden 基準）、rise/fall 方向保留率。
+  - 精度代價：nominal macro/micro MAE、P99RE 相對 Unconstrained MLP 的變化率（%）。
+  - 操作區分層：有效操作區內（slew ≤ 320 ps、load ≤ max_capacitance）vs 區外誤差。
+- **Setup**：與 Block 1/2 相同訓練預算與 5 seeds；penalty 權重僅在 validation 上調整（同時看 val MAE 與 val violation rate）。
+- **Statistics**：5 seeds paired difference 與 95% CI（Hard-Monotonic vs Unconstrained）。
+- **Success criterion**：Hard-Monotonic 版本之 load 單調與 corner 排序 violation rate 均為 **0.0%**，VT violation rate 顯著低於無約束版本，且 nominal macro MAE 增幅 **≤ 5%**（H3）。
+- **Failure interpretation**：若 Unconstrained MLP 本身 violation rate 已近 0%，改強調「硬約束提供架構層級保證（worst-case = 0）而非經驗性低違反率」；若 Hard-Monotonic 使 MAE 增幅 > 5%，則改用 Soft-Penalty 版本作主推並誠實報告架構限制。
+- **Table / figure target**：第 5 章 Table 4（物理約束三方消融與 golden 對照表）、Fig. 4（MAE 代價 vs Violation Rate 曲線與大 slew 區分層圖）。
+- **Priority**：**MUST-RUN**
+
+### Block 4: Sign-off 安全區間校準與分布偏移壓力測試（亮點 B）
+- **Claim tested**：C2（RQ4、H4）；排除 A6（table-level 部分）。
+- **Why this block exists**：驗證 quantile heads 結合 group-disjoint split conformal calibration 能否輸出物理合法（同樣滿足 load 單調、corner 排序、q_low 下限）且達標的 early/late 區間，並誠實檢驗跨 VT 分布偏移下 conformal 的極限。
+- **Data / split**：
+  - **E1（table-disjoint calibration）**：從 training partition 以 **table 為單位**切出 calibration tables（不可逐點切分），評估於 E1 test。
+  - **E2（VT-disjoint calibration）**：於訓練用 3 個 VT 中採 nested leave-one-VT-out 估計 calibration score，評估於 held-out VT。
+  - **目標 coverage（訓練前鎖定）**：setup 側（late / 上界）**99.0%**；hold 側（early / 下界）**99.9%**（因 hold 違例無法靠降頻修復）。
+- **Compared systems**：
+  1. `Fixed-Margin Heuristic`（於 nominal 預測上直接加減固定百分比或固定驗證集倍數 $\pm k\sigma$，工業界簡易保守邊界基準）。
+  2. `Uncalibrated Quantile MLP`（pinball loss 輸出 q_low / median / q_high，未經 conformal 校準）。
+  3. `Conformal Quantile MLP`（主方法：monotonic-constrained quantile heads + group-disjoint split conformal）。
+- **Metrics**：
+  - Empirical coverage（整體、per-family、以及 hold 高風險區：FF corner × 小 load）。
+  - 區間寬度（絕對 ps 與相對 %，以中位數與 P90 報告）。
+  - 分方向低估／高估比例、P99/max 漏報誤差。
+  - `q_low` 與 `q_high` 本身的 load/corner 硬約束 violation rate（必須維持 0%）。
+- **Setup**：沿用 Block 3 之 Hard-Monotonic 骨幹，改為 3-head（q_low, median, q_high）pinball loss；5 seeds。
+- **Statistics**：5 seeds 之 coverage mean ± SD / 95% CI 與寬度配對比較。
+- **Success criterion**：
+  - E1 test 上 empirical coverage 落在名目目標 **±1%** 內（setup 98–100%，hold ≥ 98.9%），且區間寬度顯著窄於達同等 coverage 的 Fixed-Margin Heuristic。
+  - `q_low` / `q_high` 硬約束 violation rate = 0%。
+  - E2 上如實報告 coverage 偏移程度（不強求必達標，但須量化失效幅度）。
+- **Failure interpretation**：若 E2 出現顯著 under-coverage，明確將 conformal 保證界定於「同分布／table-disjoint（E1）」情境，並分析 group-conditional calibration 作為改進或限制說明；若區間寬度過大（如 > 50% nominal delay），代表底層模型殘差仍大，需誠實報告悲觀代價。
+- **Table / figure target**：第 5 章 Table 5（E1/E2 Coverage、區間寬度與基準比較表）、Fig. 5（FF × 小 load 區間覆蓋與寬度散佈圖）。
+- **Priority**：**MUST-RUN**
+
+### Block 5: 下游 OpenSTA Path-Level 驗證與失敗模式分析
+- **Claim tested**：C2（RQ3、RQ4）；排除 A6（path-level 部分）、A8。
+- **Why this block exists**：回答 EDA 審稿人最核心的質疑——table-level 誤差與 per-arc conformal 區間，放進真實電路跑 STA 時到底能不能用？會不會漏報違例？悲觀誤報代價多高？
+- **Data / split**：挑選至少 1 個 OpenROAD ASAP7 標準電路（優先 `ibex`，若時間允許加 `aes`），使用 Block 3/4 產出之預測 delay 寫回 `.lib`（**transition 使用 golden 並於正文顯著揭露**），於 OpenSTA 針對 SS（setup）與 FF（hold）corner 執行 STA，**強制啟用 CRPR**，依 PLAN v4 §7.1 方向性套用 early/late（Setup：launch late + data late + capture early；Hold：launch early + data early + capture late）。
+- **Compared systems**：
+  1. `Golden .lib`（標準答案）
+  2. `Unconstrained ANN .lib`（無物理約束點預測）
+  3. `Constrained Nominal ANN .lib`（亮點 A 點預測）
+  4. `Constrained Early/Late Conformal .lib`（亮點 A + B 區間預測）
+- **Metrics**：
+  - 工具相容性：OpenSTA 讀取錯誤數（目標 0）、max_transition 違例核對。
+  - Path-level 精度（Nominal vs Golden）：top-K critical paths slack MAE/RMSE/max error、WNS 誤差、TNS 誤差、critical path 排序一致性（Spearman / top-K overlap）。
+  - Sign-off 安全與代價（Early/Late vs Golden）：setup 與 hold 的**漏報違例端點數（False Negatives，目標 0）**與**誤報違例端點數（False Positives，悲觀代價）**、WNS 額外悲觀量（ps）。
+  - 失敗模式分析：列出 worst-5 cell families / arcs，剖析誤差來自哪些結構特徵（如多輸入 AO/OA `when` 狀態或負值／大 slew 區）。
+- **Setup**：使用 Block 3/4 表現最具代表性之 seed（並於 3 個 seeds 檢查 WNS/FN/FP 穩定性），固定 OpenSTA 版本與 SDC 約束。
+- **Statistics**：報告 3 seeds 下 WNS/TNS/FN/FP 的範圍（min–max）與中位數。
+- **Success criterion**：OpenSTA 讀入 0 錯誤；Constrained Nominal 較 Unconstrained 減少異常路徑行為；Constrained Early/Late 相較 Nominal 顯著降低 setup/hold 漏報數（理想為 0），且誤報代價在可解釋範圍內。
+- **Failure interpretation**：若 Early/Late 仍出現漏報，追蹤漏報路徑是否經過 E2 外插 cell 或受 golden transition 假設以外的 arc 累積誤差影響；若誤報過多，以 tradeoff 曲線（調整 target coverage 如 95%/99%）呈現安全與悲觀的取捨。
+- **Table / figure target**：第 6 章 Table 6（OpenSTA `ibex` setup/hold path slack、WNS/TNS、FN/FP 總表，格式參考 LIBMixer Table 7）、Fig. 6（Predicted vs Golden path slack 散佈圖與 worst-case cell family 剖析圖）。
+- **Priority**：**MUST-RUN**
+
+---
+
+## Run Order and Milestones
+
+> 原則：先驗證資料與防洩漏，再跑最強簡單基準，才投入大量 GPU 訓 ANN；每個 Milestone 皆設明確 **Stop / Go Gate**。
+
+| Milestone | Goal | Runs（對應 Tracker） | Decision Gate（Stop / Go） | Est. Cost | Key Risk |
+|---|---|---|---|---|---|
+| **M0：Sanity & 特徵快取**（W2） | 完成 `when` + `related_pin` canonical role + `timing_sense` 特徵管線與快取；產出 E1/E2/E3 manifests 與防洩漏測試；於 3–5 types 鎖定 target 變換並 overfit tiny subset。 | `M0-01` ~ `M0-04` | **GO 條件**：特徵衝突 = 0；E1/E2/E3 group/pin-cap 洩漏測試 100% 通過；tiny subset 過擬合 R² > 0.999；鎖定 1 種 target 變換。否則 **STOP** 修復管線。 | CPU ~4–6 hr（含快取建立） | 逐列 Boolean/when 解析過慢；負值（4,280 rows）log 轉換數值異常。 |
+| **M1：最強簡單基準**（W3） | 實作並跑完所有非神經網路基準：`bilinear LUT`（E1）、`Ridge-log`（E1/E2/E3）、`LightGBM`（E1/E2/E3）、`Ratio Scaling`（E2/E3）、`Ridge+`（E1/E2/E3）。 | `M1-01` ~ `M1-06` | **GO 條件**：所有 baseline 均於鎖定 manifests 完成並通過 metric 核對；確認 `Ridge-log` / `LightGBM` 無 NaN 或洩漏。 | CPU ~6–10 hr（Ryzen 8840U 串流／多核） | LightGBM 在 600 萬 rows 記憶體佔用過高（須用分批或直方圖模式）。 |
+| **M2：核心合併與泛化（Blocks 1–2）**（W4–W6） | 跑完縮減版 L0（E1）、全量 L1 與 L2（E1/E2/E3 × 5 seeds），含 L2 權重／容量消融、E2 VT 編碼與 pin cap 消融。 | `M2-01` ~ `M2-11` | **GO 條件**：完成 L0→L1 與 L1→L2 non-inferiority 判定；確認無 reference ANN 在 E1/E2 內插勝過 `Ridge-log` 且具合理 P99RE。若 ANN 全面落後 `LightGBM`/`Ridge-log`，**STOP** 並調整論文主張再進 M3。 | GPU ~25–45 hr（RTX 3060 估計；GTX 1070 約 1.8×） | GTX 1070 Pascal 與新版 PyTorch 相容性；L1 86 types × 多 folds 總 run 數多需自動化排程。 |
+| **M3：亮點 A & B（Blocks 3–4）**（W7–W8） | 在通過 gate 的層級上執行物理約束三方消融（Block 3）與 quantile + group-disjoint conformal 校準（Block 4）。 | `M3-01` ~ `M3-06` | **GO 條件**：Hard-Monotonic 之 load/corner violation rate = 0%，nominal MAE 增幅 ≤ 5%；E1 conformal coverage 達標（±1%）。若 MAE 增幅過大則切換至 soft-penalty 方案。 | GPU ~15–25 hr | Monotonic 架構收斂較慢或精度折損超標；E2 分布偏移導致 conformal 區間過寬。 |
+| **M4：OpenSTA 驗證與收尾（Block 5）**（W9） | 寫回 `.lib`（golden transition）、跑 OpenSTA（`ibex`；時間夠再加 `aes`）setup/hold + CRPR、失敗模式剖析與論文圖表重建。 | `M4-01` ~ `M4-04` | **DONE 條件**：OpenSTA 0 錯誤；產出 Table 1–6 與 Fig. 1–6 可重現腳本；所有限制誠實寫入論文。 | CPU ~3–5 hr（OpenSTA + 繪圖） | `.lib` 寫回格式細節導致 OpenSTA 語法報錯；需提早用 1 個 dummy `.lib` 測試讀入。 |
+
+---
+
+## Compute and Data Budget
+
+- **Estimated GPU / CPU hours（刪減後精實版）**：
+  - **CPU**：約 13–21 小時（M0 特徵快取 4–6 hr + M1 全 baselines 6–10 hr + M4 OpenSTA 與圖表 3–5 hr），可於現有 Ryzen 7 PRO 8840U 筆電（14.7 GiB RAM）完成。
+  - **GPU**：約 40–70 小時（M2 約 25–45 hr + M3 約 15–25 hr，以 RTX 3060 估算；若使用 GTX 1070 預估需 70–120 hr）。相較未刪減的 PLAN v4（含 L0 10,000 models、E1 雙 holdout、E3 全 39 types、E4 全量），本規劃已**節省約 50%–60% GPU 算力**。
+- **Data preparation**：
+  - 來源已鎖定：`asap7_nldm.parquet`（SHA-256 `79ae211cec386a170455f6fdf0d38c1043d835786408d5aa93c94a1bec855ba5`），主線 combinational delay 為 5,978,980 rows。
+  - 需於 M0 一次完成特徵快取（`.parquet` / `.npy`，float32 預估 ~1.5–2.5 GiB），避免每次訓練重算 Boolean 與 `when` 狀態。
+- **Biggest bottleneck**：
+  1. **硬體與環境**：RTX 3060 可用時程尚未確認，GTX 1070 需確認 CUDA/PyTorch 相容性。
+  2. **資料不平衡與 I/O**：AO/OA 佔 95.06% rows，L2 訓練須以記憶體安全的分批／抽樣機制處理，避免在 14.7 GiB RAM 筆電或 8 GB VRAM GPU OOM。
+  3. **論文期限未鎖定**：若時程緊迫，可先以通過 gate 的單一層級（如 L1）完成 Block 3–5，再視時間補全 L2。
+
+---
+
+## Risks and Mitigations
+
+| 風險 | 影響等級 | 具體緩解措施 |
+|---|---|---|
+| **無 reference ANN 輸給 LightGBM 或有 reference Ratio Scaling** | High | 先於 M1 取得 baseline 基準；若 ANN 輸給 LightGBM，聚焦討論「ANN 可嵌入硬性 monotonic 物理結構與多 head quantile 輸出」之差異化優勢，或誠實收窄主張；對有 reference baseline 強制標註資訊不對等。 |
+| **L1→L2 合併 Gate 失敗（負遷移過大）** | Medium | 計畫已內建 non-inferiority gate：失敗即停在 L1 進入 Block 3–5，並將 L2 per-type 負遷移分析列為 RQ1 正面貢獻，不構成研究失敗。 |
+| **Monotonic 硬約束導致 nominal MAE 增幅 > 5%** | Medium | Block 3 必做 Soft-Penalty-Only 消融；若硬約束折損過大，分析折損來源（load vs corner）並提供「硬 load + 軟 corner」或 soft-penalty 替代方案。 |
+| **E2 分布偏移下 Conformal Coverage 失效或區間過寬** | High | E1 與 E2 分開報告，不混為一談；若 E2 失效，誠實界定 conformal 保證範圍於同分布（E1），並在 OpenSTA 以 coverage 敏感度分析呈現悲觀代價。 |
+| **OpenSTA 使用 golden transition 遭審稿人質疑** | Medium | 於 Block 5 與論文限制節顯著揭露「此為 delay-only 誤差下界，未計入 slew 傳播誤差」；若時間允許於 M4 後針對 worst-case family 補作簡單 transition 敏感度檢查。 |
+| **GPU 主機延遲或 GTX 1070 相容性問題** | High | M0/M1 全程可先在筆電 CPU 推進（完全不卡 GPU）；M0 結束前即於目標 GPU 跑 1 個小 type 的 PyTorch smoke test 確認環境。 |
+
+---
+
+## Final Checklist
+
+- [x] Every block defends a claim（Blocks 1–5 嚴格對應 C1 與 C2，無多餘實驗）
+- [x] Every anti-claim has a block that rules it out（A1–A8 皆已對應至具體 Block 與消融）
+- [x] Strongest simple baseline included; information asymmetry stated（納入 `Ridge-log`、`LightGBM`、`Ratio Scaling`、`Ridge+` 並分組標示資訊不對等）
+- [x] Interpolation vs extrapolation labeled（E2 的 LVT/RVT vs SLVT/SRAM、E3 的中間 size vs 端點 size 皆強制分開報告）
+- [x] No test information used for tuning or features（E2 reference pin cap 規則、group-disjoint split、fit-only normalization、group-disjoint conformal calibration）
+- [x] Must-run separated from nice-to-have（5 個 MUST-RUN Blocks 與 Appendix/Cut 清單界線明確）
+
+---
+
+## 審查修正紀錄（2026-12-03）
+
+本計畫由 agy 依 experiment-plan skill 產生後，經 4 個獨立審查（資料洩漏、統計、EDA、程式對照）與人工核對，做了以下修正：
+
+| 項目 | 修正 | 位置 |
+|---|---|---|
+| 原始 pin cap 混在 `base_other` 欄位群組（E2/E4 洩漏風險） | `related_pin_cap_ff` 不再進入 v4 特徵表，只保留為 `pin_cap_own`；pin cap 欄位出現在 pin_cap 群組外即報錯；新增測試 | `src/plan_v4_features.py`、`tests/test_plan_v4_w2.py` |
+| v4 split 沒有 validation | 新增 group-level validation（見共用規範），manifest 記錄 `validation_rule` 與各 seed 的 validation 列數 | `src/plan_v4_splits.py`、`scripts/plan_v4_w2.py` |
+| 全量衝突數 = 0 未驗證 | `plan_v4_w2.py` 建快取後計算全量衝突數，非 0 即 FAIL（M0-01） | `scripts/plan_v4_w2.py` |
+| 近零 relative error 無底線 | 鎖定 |y_true| ≥ 1 ps（見共用規範）；`metrics.py` 尚未修改，列入 M0 | 本文件 |
+| `k_vt` 來源未定義 | 校準 cell 方案（見 Block 2） | 本文件 |
+| corner 約束可被 V/T 繞過 | 主線不輸入 V、T；`process_code`、V、T 移到獨立的 `pvt` 欄位群組，不再屬於 `base_other` | 本文件、`src/plan_v4_features.py` |
+| L0 3 seeds 檢定力不足 | 改回 5 seeds | 本文件 |
+
+**尚未處理、待與指導教授討論**：E2 信賴區間應改為以 cell 為單位的 cluster bootstrap（統計審查 #1）；non-inferiority 檢定改為單尾並定 L0→L2 累積上限（#3、#4）；hold coverage 門檻與 calibration 樣本數（#4）；E3 的 AO/OA 僅 4 個內插 folds，結果標為探索性（#5）；OpenSTA 驗證需區分 E1 與 E2 模型產生的 `.lib`，並揭露 golden transition 只給出誤差下界（EDA #4）；E4 附錄 leave-TT-out 的 reference 改用 FF/SS 並停用 pin cap（洩漏 #2）。
