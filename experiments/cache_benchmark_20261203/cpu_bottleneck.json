@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "measured_or_extrapolated": "measured",
+  "parquet": "data\\processed\\asap7_nldm.parquet",
+  "manifest": "experiments\\asap7_generalization_v1\\manifests\\unseen_cell_seed23.json",
+  "manifest_mode": "unseen_cell",
+  "seed": 23,
+  "batch_rows": 250000,
+  "micro_batch": 8192,
+  "skip_dataset_hash": false,
+  "background_run_all_seed23_active": false,
+  "background_detection_note": "Provided explicitly via --background-active false (no process-probing shell calls).",
+  "contract_and_hash_seconds": 0.07006660010665655,
+  "fit_normalization_pass": {
+    "n_fit": 9248611,
+    "n_chunks": 50,
+    "wall_seconds_excl_diag": 187.9630475982558,
+    "wall_seconds_incl_diag": 339.44957789988257,
+    "components": {
+      "parquet_read_seconds": 3.044850899139419,
+      "to_pandas_seconds": 0.39007790107280016,
+      "carry_concat_seconds": 8.23108169878833,
+      "partition_labels_seconds": 0.43665029923431575,
+      "validation_mask_seconds": 20.635447200620547,
+      "fit_slice_seconds": 3.142697399482131,
+      "build_feature_frame_seconds": 149.02574929990806,
+      "float64_accumulation_seconds": 3.0564929000101984
+    },
+    "iter_complete_table_batches_seconds": 11.66601049900055,
+    "build_feature_frame_subbreakdown": {
+      "measured": true,
+      "total_diag_seconds": 150.2771379989572,
+      "boolean_function_total_seconds": 136.2443657000549,
+      "numeric_and_onehot_total_seconds": 14.032772298902273,
+      "components": {
+        "numeric_and_process_code_seconds": 9.897828799905255,
+        "boolean_function_regex_loop_seconds": 128.20991979865357,
+        "boolean_function_df_assign_seconds": 8.034445901401341,
+        "onehot_encoding_seconds": 3.5234706993214786,
+        "reorder_isna_cast_seconds": 0.6114727996755391
+      },
+      "boolean_function_share_of_diag": 0.90662071100263,
+      "boolean_function_share_of_build_feature_frame": 0.9142337236356977
+    }
+  },
+  "simulated_epoch_cpu_data_pass": {
+    "total_seconds": 238.80050969985314,
+    "fit_pass": {
+      "rows": 9248611,
+      "chunks": 50,
+      "wall_seconds": 183.65063569997437,
+      "components": {
+        "parquet_read_seconds": 3.1125873003620654,
+        "to_pandas_seconds": 0.4269847997929901,
+        "carry_concat_seconds": 8.783318600151688,
+        "partition_labels_seconds": 0.4583539010491222,
+        "validation_mask_seconds": 20.458123099524528,
+        "subset_slice_seconds": 3.0707207003142685,
+        "build_feature_frame_seconds": 142.8125964999199,
+        "normalize_and_tensor_seconds": 2.7053631998132914,
+        "randperm_seconds": 0.11546860006637871,
+        "cpu_microbatch_gather_seconds": 1.5933039989322424
+      }
+    },
+    "validation_pass": {
+      "rows": 1027669,
+      "chunks": 50,
+      "wall_seconds": 55.149873999878764,
+      "components": {
+        "parquet_read_seconds": 3.348038900177926,
+        "to_pandas_seconds": 0.3934230993036181,
+        "carry_concat_seconds": 8.73222290002741,
+        "partition_labels_seconds": 0.44809850002638996,
+        "validation_mask_seconds": 21.685494399396703,
+        "subset_slice_seconds": 1.4730502015445381,
+        "build_feature_frame_seconds": 18.6040790991392,
+        "normalize_and_tensor_seconds": 0.35426510078832507,
+        "randperm_seconds": 0.0,
+        "cpu_microbatch_gather_seconds": 0.0
+      }
+    },
+    "aggregated_components": {
+      "parquet_read_to_pandas_carry_seconds": 24.796575599815696,
+      "partition_labels_and_validation_mask_seconds": 47.59384080185555,
+      "build_feature_frame_seconds": 161.4166755990591,
+      "normalize_and_tensor_seconds": 3.0596283006016165,
+      "randperm_and_cpu_gather_seconds": 1.708772598998621
+    },
+    "component_shares": {
+      "parquet_read_to_pandas_carry": 0.10383803464650204,
+      "partition_labels_and_validation_mask": 0.19930376556430282,
+      "build_feature_frame": 0.6759477850442727,
+      "normalize_and_tensor": 0.012812486474368267,
+      "randperm_and_cpu_gather": 0.007155648876739696
+    }
+  },
+  "baseline_comparison": {
+    "baseline_run_id": "unseen_cell_seed23_modelseed23",
+    "baseline_total_seconds": 2874.0,
+    "baseline_epochs": 12,
+    "baseline_seconds_per_epoch": 239.5,
+    "cpu_data_fraction_of_baseline_epoch": 0.9970793724419755
+  }
+}

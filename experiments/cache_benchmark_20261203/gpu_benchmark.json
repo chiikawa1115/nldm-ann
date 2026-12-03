@@ -1,0 +1,1242 @@
+{
+  "schema_version": 1,
+  "measured_or_extrapolated": "measured_and_extrapolated_explicitly_separated",
+  "manifest": "experiments\\asap7_generalization_v1\\manifests\\unseen_cell_seed23.json",
+  "cache_dir": "data\\cache\\asap7_nldm_f32",
+  "seed": 23,
+  "baselines": {
+    "unseen_cell_seed23_modelseed23": {
+      "total_seconds": 2874.0,
+      "epochs": 12,
+      "seconds_per_epoch": 239.5
+    },
+    "v0_repro_defaults": {
+      "total_seconds": 2910.72,
+      "epochs": 12,
+      "seconds_per_epoch": 242.55999999999997
+    }
+  },
+  "measured": {
+    "measured_or_extrapolated": "measured",
+    "gpu_kernel_microbenchmark": {
+      "available": true,
+      "measured_or_extrapolated": "measured",
+      "device": "cuda",
+      "gpu_name": "NVIDIA GeForce GTX 1070",
+      "total_vram_bytes": 8589672448,
+      "total_vram_gib": 7.999755859375,
+      "micro_batch": 8192,
+      "n_features": 42,
+      "n_fit_equiv": 9248611,
+      "n_steps_equiv": 1130,
+      "bytes_transferred_per_epoch": 1592197120,
+      "compute_only_seconds": 2.5261708998586982,
+      "compute_ms_per_step": 2.2355494689015027,
+      "gpu_randperm_only_seconds": 0.013834279915317892,
+      "gpu_randperm_and_gather_seconds": 0.08230120013467968,
+      "gpu_gather_only_seconds": 0.06846692021936178,
+      "gpu_resident_epoch_step_seconds": 2.8419241001829505,
+      "pinned_memory_available": true,
+      "raw_pageable_h2d_seconds": 0.3427673999685794,
+      "raw_pageable_h2d_gb_per_s": 4.645124128332953,
+      "raw_pinned_h2d_seconds": 0.13492299988865852,
+      "raw_pinned_h2d_gb_per_s": 11.800783567767665,
+      "cpu_fancy_index_pageable_h2d_seconds": 1.1189136998727918,
+      "cpu_index_select_pinned_h2d_seconds": 0.69358090008609,
+      "microbenchmark_peak_vram_bytes": 2130240512
+    },
+    "mode_comparison": {
+      "gpu_resident__global": {
+        "cache_mode": "gpu_resident",
+        "shuffle_mode": "global",
+        "device": "cuda",
+        "completed_epochs": 3,
+        "load_and_prep_seconds": 14.632788900053129,
+        "load_and_prep_breakdown": {
+          "cache_open_seconds": 0.08643219992518425,
+          "partition_masks_seconds": 1.1799687999300659,
+          "fit_normalization_seconds": 5.519300499930978,
+          "tensor_prep_and_upload_seconds": 7.847084900131449,
+          "cpu_pinned_host_memory_active": null
+        },
+        "epoch_1_seconds": 3.1603728998452425,
+        "mean_epoch_seconds": 3.0208442332223058,
+        "steady_state_epoch_seconds": 2.9510798999108374,
+        "median_steady_state_epoch_seconds": 2.9510798999108374,
+        "total_wall_seconds": 23.76022779988125,
+        "peak_vram_bytes": 2308623872,
+        "peak_vram_gib": 2.150073528289795,
+        "peak_rss_bytes": 0,
+        "peak_rss_gib": 0.0,
+        "speedup_vs_baseline_epoch_239_5s": 81.15673181442364,
+        "speedup_vs_v0_repro_epoch_242_56s": 82.19364037121753,
+        "epochs": [
+          {
+            "epoch": 1,
+            "fit_mse_norm": 0.05489109229801639,
+            "validation_mse_norm": 0.024307322855540898,
+            "load_and_prep_seconds": 14.632788900053129,
+            "fit_epoch_seconds": 3.109567199833691,
+            "val_epoch_seconds": 0.03760630008764565,
+            "checkpoint_seconds": 0.01319939992390573,
+            "total_epoch_seconds": 3.1603728998452425,
+            "peak_vram_bytes": 2232694784,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 2,
+            "fit_mse_norm": 0.021592582556443626,
+            "validation_mse_norm": 0.021452536814542487,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7630034999456257,
+            "val_epoch_seconds": 0.037257600110024214,
+            "checkpoint_seconds": 0.008532699896022677,
+            "total_epoch_seconds": 2.8087937999516726,
+            "peak_vram_bytes": 2308530688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 3,
+            "fit_mse_norm": 0.01880619410424571,
+            "validation_mse_norm": 0.01754968480007531,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.0444880998693407,
+            "val_epoch_seconds": 0.03949979995377362,
+            "checkpoint_seconds": 0.009378100046887994,
+            "total_epoch_seconds": 3.0933659998700023,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          }
+        ]
+      },
+      "gpu_resident__chunked": {
+        "cache_mode": "gpu_resident",
+        "shuffle_mode": "chunked",
+        "device": "cuda",
+        "completed_epochs": 3,
+        "load_and_prep_seconds": 14.671814299887046,
+        "load_and_prep_breakdown": {
+          "cache_open_seconds": 0.08002049988135695,
+          "partition_masks_seconds": 1.1452445001341403,
+          "fit_normalization_seconds": 5.179742900189012,
+          "tensor_prep_and_upload_seconds": 8.266803700011224,
+          "cpu_pinned_host_memory_active": null
+        },
+        "epoch_1_seconds": 3.2786028999835253,
+        "mean_epoch_seconds": 3.3057461999511966,
+        "steady_state_epoch_seconds": 3.3193178499350324,
+        "median_steady_state_epoch_seconds": 3.3193178499350324,
+        "total_wall_seconds": 24.66544450004585,
+        "peak_vram_bytes": 1853490688,
+        "peak_vram_gib": 1.7261977195739746,
+        "peak_rss_bytes": 0,
+        "peak_rss_gib": 0.0,
+        "speedup_vs_baseline_epoch_239_5s": 72.15337934711123,
+        "speedup_vs_v0_repro_epoch_242_56s": 73.07525550912442,
+        "epochs": [
+          {
+            "epoch": 1,
+            "fit_mse_norm": 0.09003366648299128,
+            "validation_mse_norm": 3.542902943837583,
+            "load_and_prep_seconds": 14.671814299887046,
+            "fit_epoch_seconds": 3.2271579999942333,
+            "val_epoch_seconds": 0.041974700056016445,
+            "checkpoint_seconds": 0.00947019993327558,
+            "total_epoch_seconds": 3.2786028999835253,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 2,
+            "fit_mse_norm": 0.04304879492784751,
+            "validation_mse_norm": 1.1146680561937987,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.157339399913326,
+            "val_epoch_seconds": 0.038690200075507164,
+            "checkpoint_seconds": 0.009576499927788973,
+            "total_epoch_seconds": 3.205606099916622,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 3,
+            "fit_mse_norm": 0.03272217253348217,
+            "validation_mse_norm": 0.1928193002615324,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.384804500034079,
+            "val_epoch_seconds": 0.038421399891376495,
+            "checkpoint_seconds": 0.009803700027987361,
+            "total_epoch_seconds": 3.433029599953443,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          }
+        ]
+      },
+      "cpu_pinned__chunked": {
+        "cache_mode": "cpu_pinned",
+        "shuffle_mode": "chunked",
+        "device": "cuda",
+        "completed_epochs": 3,
+        "load_and_prep_seconds": 13.718835199950263,
+        "load_and_prep_breakdown": {
+          "cache_open_seconds": 0.07863779994659126,
+          "partition_masks_seconds": 1.1561868998687714,
+          "fit_normalization_seconds": 5.094566599931568,
+          "tensor_prep_and_upload_seconds": 7.389441899955273,
+          "cpu_pinned_host_memory_active": true
+        },
+        "epoch_1_seconds": 4.14709599991329,
+        "mean_epoch_seconds": 4.095077733276412,
+        "steady_state_epoch_seconds": 4.069068599957973,
+        "median_steady_state_epoch_seconds": 4.069068599957973,
+        "total_wall_seconds": 26.079692599829286,
+        "peak_vram_bytes": 96173056,
+        "peak_vram_gib": 0.0895681381225586,
+        "peak_rss_bytes": 0,
+        "peak_rss_gib": 0.0,
+        "speedup_vs_baseline_epoch_239_5s": 58.858678372361105,
+        "speedup_vs_v0_repro_epoch_242_56s": 59.6106932192063,
+        "epochs": [
+          {
+            "epoch": 1,
+            "fit_mse_norm": 0.09003366648299128,
+            "validation_mse_norm": 3.542902943837583,
+            "load_and_prep_seconds": 13.718835199950263,
+            "fit_epoch_seconds": 4.053483699914068,
+            "val_epoch_seconds": 0.08187479991465807,
+            "checkpoint_seconds": 0.01173750008456409,
+            "total_epoch_seconds": 4.14709599991329,
+            "peak_vram_bytes": 96173056,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 2,
+            "fit_mse_norm": 0.04304879492784751,
+            "validation_mse_norm": 1.1146680561937987,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 4.015751800034195,
+            "val_epoch_seconds": 0.07948870002292097,
+            "checkpoint_seconds": 0.00949109997600317,
+            "total_epoch_seconds": 4.104731600033119,
+            "peak_vram_bytes": 96173056,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 3,
+            "fit_mse_norm": 0.03272217253348217,
+            "validation_mse_norm": 0.1928193002615324,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.9442041001748294,
+            "val_epoch_seconds": 0.07958039990626276,
+            "checkpoint_seconds": 0.00962109980173409,
+            "total_epoch_seconds": 4.033405599882826,
+            "peak_vram_bytes": 96173056,
+            "peak_rss_bytes": 0
+          }
+        ]
+      },
+      "mmap__chunked": {
+        "cache_mode": "mmap",
+        "shuffle_mode": "chunked",
+        "device": "cuda",
+        "completed_epochs": 3,
+        "load_and_prep_seconds": 6.412233900045976,
+        "load_and_prep_breakdown": {
+          "cache_open_seconds": 0.08424410014413297,
+          "partition_masks_seconds": 1.1581198000349104,
+          "fit_normalization_seconds": 5.166889199987054,
+          "tensor_prep_and_upload_seconds": 0.002978599863126874,
+          "cpu_pinned_host_memory_active": null
+        },
+        "epoch_1_seconds": 10.770620099967346,
+        "mean_epoch_seconds": 10.499729833488042,
+        "steady_state_epoch_seconds": 10.36428470024839,
+        "median_steady_state_epoch_seconds": 10.36428470024839,
+        "total_wall_seconds": 37.97793920012191,
+        "peak_vram_bytes": 46930944,
+        "peak_vram_gib": 0.043707847595214844,
+        "peak_rss_bytes": 0,
+        "peak_rss_gib": 0.0,
+        "speedup_vs_baseline_epoch_239_5s": 23.10820350142062,
+        "speedup_vs_v0_repro_epoch_242_56s": 23.403448189163193,
+        "epochs": [
+          {
+            "epoch": 1,
+            "fit_mse_norm": 0.09003366648299128,
+            "validation_mse_norm": 3.542902870507521,
+            "load_and_prep_seconds": 6.412233900045976,
+            "fit_epoch_seconds": 9.981338599929586,
+            "val_epoch_seconds": 0.7793008000589907,
+            "checkpoint_seconds": 0.009980699978768826,
+            "total_epoch_seconds": 10.770620099967346,
+            "peak_vram_bytes": 46930944,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 2,
+            "fit_mse_norm": 0.04304879492784751,
+            "validation_mse_norm": 1.1146680816844705,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 9.566265900153667,
+            "val_epoch_seconds": 0.7536838001105934,
+            "checkpoint_seconds": 0.009368899976834655,
+            "total_epoch_seconds": 10.329318600241095,
+            "peak_vram_bytes": 46930944,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 3,
+            "fit_mse_norm": 0.03272217253348217,
+            "validation_mse_norm": 0.19281930003901238,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 9.59018800011836,
+            "val_epoch_seconds": 0.7977287000976503,
+            "checkpoint_seconds": 0.011334100039675832,
+            "total_epoch_seconds": 10.399250800255686,
+            "peak_vram_bytes": 46930944,
+            "peak_rss_bytes": 0
+          }
+        ]
+      }
+    },
+    "full_runs": {
+      "parity_gpu_resident_chunked": {
+        "cache_mode": "gpu_resident",
+        "shuffle_mode": "chunked",
+        "completed_epochs": 12,
+        "best_epoch": 4,
+        "best_validation_mse_norm": 0.04968969099360877,
+        "load_and_prep_seconds": 13.97397379996255,
+        "load_and_prep_breakdown": {
+          "cache_open_seconds": 0.08012019982561469,
+          "partition_masks_seconds": 1.1692071000579745,
+          "fit_normalization_seconds": 5.163024100009352,
+          "tensor_prep_and_upload_seconds": 7.561620600055903,
+          "cpu_pinned_host_memory_active": null
+        },
+        "mean_epoch_seconds": 3.338418041685751,
+        "steady_state_epoch_seconds": 3.325634972742674,
+        "median_steady_state_epoch_seconds": 3.3072017000522465,
+        "total_train_seconds": 54.051505600102246,
+        "eval_seconds": 2.0710279000923038,
+        "total_wall_seconds": 56.201817400055006,
+        "peak_vram_bytes": 1853490688,
+        "peak_vram_gib": 1.7261977195739746,
+        "peak_rss_bytes": 0,
+        "peak_rss_gib": 0.0,
+        "epoch_speedup_vs_239_5s": 72.0163222852094,
+        "epoch_speedup_vs_242_56s": 72.93644732150476,
+        "train_wall_speedup_vs_2874s": 53.17150684502974,
+        "epochs": [
+          {
+            "epoch": 1,
+            "fit_mse_norm": 0.09003366648299128,
+            "validation_mse_norm": 3.542902943837583,
+            "load_and_prep_seconds": 13.97397379996255,
+            "fit_epoch_seconds": 3.426444200100377,
+            "val_epoch_seconds": 0.041947999969124794,
+            "checkpoint_seconds": 0.010639599990099669,
+            "total_epoch_seconds": 3.4790318000596017,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 2,
+            "fit_mse_norm": 0.04304879492784751,
+            "validation_mse_norm": 1.1146680561937987,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.161931599956006,
+            "val_epoch_seconds": 0.039085099939256907,
+            "checkpoint_seconds": 0.009903700090944767,
+            "total_epoch_seconds": 3.2109203999862075,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 3,
+            "fit_mse_norm": 0.03272217253348217,
+            "validation_mse_norm": 0.1928193002615324,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.250618000049144,
+            "val_epoch_seconds": 0.03870099992491305,
+            "checkpoint_seconds": 0.010179500095546246,
+            "total_epoch_seconds": 3.2994985000696033,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 4,
+            "fit_mse_norm": 0.027134517205212653,
+            "validation_mse_norm": 0.04968969099360877,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.307641399791464,
+            "val_epoch_seconds": 0.03882880019955337,
+            "checkpoint_seconds": 0.009624600177630782,
+            "total_epoch_seconds": 3.3560948001686484,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 5,
+            "fit_mse_norm": 0.027145917909425863,
+            "validation_mse_norm": 0.06878576971167577,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.2596152999904007,
+            "val_epoch_seconds": 0.038002500077709556,
+            "checkpoint_seconds": 0.009583899984136224,
+            "total_epoch_seconds": 3.3072017000522465,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 6,
+            "fit_mse_norm": 0.028517239825795314,
+            "validation_mse_norm": 0.12427727942625799,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.1839650999754667,
+            "val_epoch_seconds": 0.03804469993337989,
+            "checkpoint_seconds": 0.00874740001745522,
+            "total_epoch_seconds": 3.230757199926302,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 7,
+            "fit_mse_norm": 0.023827689676432416,
+            "validation_mse_norm": 0.0904578433674139,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.1204203001689166,
+            "val_epoch_seconds": 0.03806789987720549,
+            "checkpoint_seconds": 0.009072100045159459,
+            "total_epoch_seconds": 3.1675603000912815,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 8,
+            "fit_mse_norm": 0.027148953667228727,
+            "validation_mse_norm": 0.07116580209374322,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.1726009000558406,
+            "val_epoch_seconds": 0.03798000002279878,
+            "checkpoint_seconds": 0.00825399998575449,
+            "total_epoch_seconds": 3.218834900064394,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 9,
+            "fit_mse_norm": 0.02547306013598011,
+            "validation_mse_norm": 0.05215417738906417,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.345225099939853,
+            "val_epoch_seconds": 0.037837899988517165,
+            "checkpoint_seconds": 0.00878160004504025,
+            "total_epoch_seconds": 3.3918445999734104,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 10,
+            "fit_mse_norm": 0.022167021598556047,
+            "validation_mse_norm": 0.07828410439337183,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.314176500076428,
+            "val_epoch_seconds": 0.04049420007504523,
+            "checkpoint_seconds": 0.009699699934571981,
+            "total_epoch_seconds": 3.3643704000860453,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 11,
+            "fit_mse_norm": 0.02239762952671481,
+            "validation_mse_norm": 0.1000456873180272,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.6175623000599444,
+            "val_epoch_seconds": 0.04019850003533065,
+            "checkpoint_seconds": 0.008550399914383888,
+            "total_epoch_seconds": 3.666311200009659,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 12,
+            "fit_mse_norm": 0.022016788100854674,
+            "validation_mse_norm": 0.1504500855003076,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 3.31973489979282,
+            "val_epoch_seconds": 0.03972180001437664,
+            "checkpoint_seconds": 0.00913399993441999,
+            "total_epoch_seconds": 3.368590699741617,
+            "peak_vram_bytes": 1853490688,
+            "peak_rss_bytes": 0
+          }
+        ]
+      },
+      "full_gpu_resident_global": {
+        "cache_mode": "gpu_resident",
+        "shuffle_mode": "global",
+        "completed_epochs": 50,
+        "best_epoch": 49,
+        "best_validation_mse_norm": 0.011031169709117262,
+        "load_and_prep_seconds": 14.845322499983013,
+        "load_and_prep_breakdown": {
+          "cache_open_seconds": 0.08536799997091293,
+          "partition_masks_seconds": 1.1743407000321895,
+          "fit_normalization_seconds": 5.249432399868965,
+          "tensor_prep_and_upload_seconds": 8.336179099977016,
+          "cpu_pinned_host_memory_active": null
+        },
+        "mean_epoch_seconds": 2.7986459660110996,
+        "steady_state_epoch_seconds": 2.7972260857219524,
+        "median_steady_state_epoch_seconds": 2.7925670000258833,
+        "total_train_seconds": 154.8410277001094,
+        "eval_seconds": 2.0633477999363095,
+        "total_wall_seconds": 156.9987246999517,
+        "peak_vram_bytes": 2308623872,
+        "peak_vram_gib": 2.150073528289795,
+        "peak_rss_bytes": 0,
+        "peak_rss_gib": 0.0,
+        "epoch_speedup_vs_239_5s": 85.62053715375175,
+        "epoch_speedup_vs_242_56s": 86.71447804598756,
+        "train_wall_speedup_vs_2874s": 18.560972131793527,
+        "epochs": [
+          {
+            "epoch": 1,
+            "fit_mse_norm": 0.05489109229801639,
+            "validation_mse_norm": 0.024307322855540898,
+            "load_and_prep_seconds": 14.845322499983013,
+            "fit_epoch_seconds": 2.8182208999060094,
+            "val_epoch_seconds": 0.04096400015987456,
+            "checkpoint_seconds": 0.00903520011343062,
+            "total_epoch_seconds": 2.8682201001793146,
+            "peak_vram_bytes": 2232694784,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 2,
+            "fit_mse_norm": 0.021592582556443626,
+            "validation_mse_norm": 0.021452536814542487,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.761748000048101,
+            "val_epoch_seconds": 0.03744719992391765,
+            "checkpoint_seconds": 0.009103800170123577,
+            "total_epoch_seconds": 2.808299000142142,
+            "peak_vram_bytes": 2308530688,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 3,
+            "fit_mse_norm": 0.01880619410424571,
+            "validation_mse_norm": 0.01754968480007531,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7785724999848753,
+            "val_epoch_seconds": 0.038940400118008256,
+            "checkpoint_seconds": 0.008115099975839257,
+            "total_epoch_seconds": 2.825628000078723,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 4,
+            "fit_mse_norm": 0.017216016844479966,
+            "validation_mse_norm": 0.01612676313904559,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7729533000383526,
+            "val_epoch_seconds": 0.040277100168168545,
+            "checkpoint_seconds": 0.009959599934518337,
+            "total_epoch_seconds": 2.8231900001410395,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 5,
+            "fit_mse_norm": 0.016295607704631784,
+            "validation_mse_norm": 0.015450778927398818,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.754668700043112,
+            "val_epoch_seconds": 0.03919069981202483,
+            "checkpoint_seconds": 0.010256299981847405,
+            "total_epoch_seconds": 2.8041156998369843,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 6,
+            "fit_mse_norm": 0.015576763081915575,
+            "validation_mse_norm": 0.01696798665421758,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.773174999980256,
+            "val_epoch_seconds": 0.03890000004321337,
+            "checkpoint_seconds": 0.008936199825257063,
+            "total_epoch_seconds": 2.8210111998487264,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 7,
+            "fit_mse_norm": 0.015270988291912478,
+            "validation_mse_norm": 0.0160838533340247,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.766957900021225,
+            "val_epoch_seconds": 0.038856599945575,
+            "checkpoint_seconds": 0.008987799985334277,
+            "total_epoch_seconds": 2.8148022999521345,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 8,
+            "fit_mse_norm": 0.014876148264552295,
+            "validation_mse_norm": 0.015317729616915122,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7585471000056714,
+            "val_epoch_seconds": 0.03891969984397292,
+            "checkpoint_seconds": 0.009329000022262335,
+            "total_epoch_seconds": 2.8067957998719066,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 9,
+            "fit_mse_norm": 0.014483969802012503,
+            "validation_mse_norm": 0.014285056465051307,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7607070999220014,
+            "val_epoch_seconds": 0.03721360000781715,
+            "checkpoint_seconds": 0.008655800018459558,
+            "total_epoch_seconds": 2.806576499948278,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 10,
+            "fit_mse_norm": 0.014127438475246714,
+            "validation_mse_norm": 0.013521352252855582,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7144659000914544,
+            "val_epoch_seconds": 0.03697939985431731,
+            "checkpoint_seconds": 0.0077945999801158905,
+            "total_epoch_seconds": 2.7592398999258876,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 11,
+            "fit_mse_norm": 0.013883984677270369,
+            "validation_mse_norm": 0.013940555131981903,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7311497000046074,
+            "val_epoch_seconds": 0.037765700137242675,
+            "checkpoint_seconds": 0.007981900125741959,
+            "total_epoch_seconds": 2.776897300267592,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 12,
+            "fit_mse_norm": 0.013693325012263906,
+            "validation_mse_norm": 0.014402535535646046,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7770447998773307,
+            "val_epoch_seconds": 0.03907170007005334,
+            "checkpoint_seconds": 0.008263299940153956,
+            "total_epoch_seconds": 2.824379799887538,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 13,
+            "fit_mse_norm": 0.01349823078797873,
+            "validation_mse_norm": 0.013547161008073474,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.750512999948114,
+            "val_epoch_seconds": 0.03886100021190941,
+            "checkpoint_seconds": 0.008486600127071142,
+            "total_epoch_seconds": 2.7978606002870947,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 14,
+            "fit_mse_norm": 0.013362470129541398,
+            "validation_mse_norm": 0.013178159515118377,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7435028001200408,
+            "val_epoch_seconds": 0.03889319999143481,
+            "checkpoint_seconds": 0.01017099991440773,
+            "total_epoch_seconds": 2.7925670000258833,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 15,
+            "fit_mse_norm": 0.013251153564551909,
+            "validation_mse_norm": 0.013051456817013644,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7624785001389682,
+            "val_epoch_seconds": 0.03761180001311004,
+            "checkpoint_seconds": 0.01046020002104342,
+            "total_epoch_seconds": 2.8105505001731217,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 16,
+            "fit_mse_norm": 0.013024151395470182,
+            "validation_mse_norm": 0.013367630898596423,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7801334999967366,
+            "val_epoch_seconds": 0.03959099994972348,
+            "checkpoint_seconds": 0.008629099931567907,
+            "total_epoch_seconds": 2.828353599878028,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 17,
+            "fit_mse_norm": 0.013019850630834252,
+            "validation_mse_norm": 0.012567895956482241,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.813126099994406,
+            "val_epoch_seconds": 0.039038300048559904,
+            "checkpoint_seconds": 0.009073799941688776,
+            "total_epoch_seconds": 2.861238199984655,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 18,
+            "fit_mse_norm": 0.012904847043482139,
+            "validation_mse_norm": 0.013258386922823225,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.779217000119388,
+            "val_epoch_seconds": 0.03905749996192753,
+            "checkpoint_seconds": 0.008159799966961145,
+            "total_epoch_seconds": 2.826434300048277,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 19,
+            "fit_mse_norm": 0.012783756066810472,
+            "validation_mse_norm": 0.012646795570441531,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.8035065999720246,
+            "val_epoch_seconds": 0.03910750010982156,
+            "checkpoint_seconds": 0.008390500210225582,
+            "total_epoch_seconds": 2.8510046002920717,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 20,
+            "fit_mse_norm": 0.01278072554029525,
+            "validation_mse_norm": 0.013775722811063155,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.761433499865234,
+            "val_epoch_seconds": 0.0392836001701653,
+            "checkpoint_seconds": 0.00828660000115633,
+            "total_epoch_seconds": 2.8090037000365555,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 21,
+            "fit_mse_norm": 0.01249927910725108,
+            "validation_mse_norm": 0.012597082682181753,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.807823499897495,
+            "val_epoch_seconds": 0.04125469992868602,
+            "checkpoint_seconds": 0.007801000028848648,
+            "total_epoch_seconds": 2.8568791998550296,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 22,
+            "fit_mse_norm": 0.0125283349540316,
+            "validation_mse_norm": 0.012361682561742126,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.755141200032085,
+            "val_epoch_seconds": 0.03931800019927323,
+            "checkpoint_seconds": 0.008722200058400631,
+            "total_epoch_seconds": 2.803181400289759,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 23,
+            "fit_mse_norm": 0.012372593948790282,
+            "validation_mse_norm": 0.012787284644724683,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.925095099955797,
+            "val_epoch_seconds": 0.037572599947452545,
+            "checkpoint_seconds": 0.00789959984831512,
+            "total_epoch_seconds": 2.970567299751565,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 24,
+            "fit_mse_norm": 0.012358638139646024,
+            "validation_mse_norm": 0.013095502372254663,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.734289900166914,
+            "val_epoch_seconds": 0.0388417998328805,
+            "checkpoint_seconds": 0.00859480001963675,
+            "total_epoch_seconds": 2.781726500019431,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 25,
+            "fit_mse_norm": 0.012293048980081501,
+            "validation_mse_norm": 0.012456270753838223,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.781133099924773,
+            "val_epoch_seconds": 0.040025100111961365,
+            "checkpoint_seconds": 0.008523500058799982,
+            "total_epoch_seconds": 2.8296817000955343,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 26,
+            "fit_mse_norm": 0.012243456543090067,
+            "validation_mse_norm": 0.012477086971313386,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.793432200094685,
+            "val_epoch_seconds": 0.03831299999728799,
+            "checkpoint_seconds": 0.008200099924579263,
+            "total_epoch_seconds": 2.839945300016552,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 27,
+            "fit_mse_norm": 0.012056200605627874,
+            "validation_mse_norm": 0.012227454501343727,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7652320999186486,
+            "val_epoch_seconds": 0.03757830010727048,
+            "checkpoint_seconds": 0.007749099982902408,
+            "total_epoch_seconds": 2.8105595000088215,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 28,
+            "fit_mse_norm": 0.01211259818745814,
+            "validation_mse_norm": 0.012207195498142748,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.70993520016782,
+            "val_epoch_seconds": 0.03653959999792278,
+            "checkpoint_seconds": 0.013288100017234683,
+            "total_epoch_seconds": 2.7597629001829773,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 29,
+            "fit_mse_norm": 0.012045172984585175,
+            "validation_mse_norm": 0.013558596862964076,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.741032399935648,
+            "val_epoch_seconds": 0.038104900158941746,
+            "checkpoint_seconds": 0.009620300028473139,
+            "total_epoch_seconds": 2.7887576001230627,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 30,
+            "fit_mse_norm": 0.011975978229451099,
+            "validation_mse_norm": 0.011898939344090129,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7295679000671953,
+            "val_epoch_seconds": 0.03701339988037944,
+            "checkpoint_seconds": 0.008099100086838007,
+            "total_epoch_seconds": 2.7746804000344127,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 31,
+            "fit_mse_norm": 0.011890895823500834,
+            "validation_mse_norm": 0.01191573017544742,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7238962000701576,
+            "val_epoch_seconds": 0.036369199864566326,
+            "checkpoint_seconds": 0.007886799983680248,
+            "total_epoch_seconds": 2.768152199918404,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 32,
+            "fit_mse_norm": 0.011858131719139992,
+            "validation_mse_norm": 0.012147186484465998,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.714957500109449,
+            "val_epoch_seconds": 0.03733749990351498,
+            "checkpoint_seconds": 0.008262099931016564,
+            "total_epoch_seconds": 2.7605570999439806,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 33,
+            "fit_mse_norm": 0.011812221229314693,
+            "validation_mse_norm": 0.011879102230848291,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7433743001893163,
+            "val_epoch_seconds": 0.037442199885845184,
+            "checkpoint_seconds": 0.007810400100424886,
+            "total_epoch_seconds": 2.7886269001755863,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 34,
+            "fit_mse_norm": 0.011779660401205348,
+            "validation_mse_norm": 0.01185325289615344,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7020024000667036,
+            "val_epoch_seconds": 0.03785459999926388,
+            "checkpoint_seconds": 0.009331700159236789,
+            "total_epoch_seconds": 2.7491887002252042,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 35,
+            "fit_mse_norm": 0.011764804472862106,
+            "validation_mse_norm": 0.012132579817843336,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.6810282000806183,
+            "val_epoch_seconds": 0.03690049983561039,
+            "checkpoint_seconds": 0.008226400008425117,
+            "total_epoch_seconds": 2.7261550999246538,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 36,
+            "fit_mse_norm": 0.011653795681726932,
+            "validation_mse_norm": 0.011874114355365265,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.728375299833715,
+            "val_epoch_seconds": 0.03714650007896125,
+            "checkpoint_seconds": 0.007516399957239628,
+            "total_epoch_seconds": 2.773038199869916,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 37,
+            "fit_mse_norm": 0.01161963473656965,
+            "validation_mse_norm": 0.012168911011097232,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.682140699820593,
+            "val_epoch_seconds": 0.037164799869060516,
+            "checkpoint_seconds": 0.008128999965265393,
+            "total_epoch_seconds": 2.727434499654919,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 38,
+            "fit_mse_norm": 0.011558779241645842,
+            "validation_mse_norm": 0.011460043243310415,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7182219999376684,
+            "val_epoch_seconds": 0.0370533000677824,
+            "checkpoint_seconds": 0.009235699893906713,
+            "total_epoch_seconds": 2.7645109998993576,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 39,
+            "fit_mse_norm": 0.011533375503703062,
+            "validation_mse_norm": 0.012131796573061371,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7200639001093805,
+            "val_epoch_seconds": 0.04097210010513663,
+            "checkpoint_seconds": 0.009178499924018979,
+            "total_epoch_seconds": 2.770214500138536,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 40,
+            "fit_mse_norm": 0.011614588815537171,
+            "validation_mse_norm": 0.011512866215142442,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7401843999978155,
+            "val_epoch_seconds": 0.03788749990053475,
+            "checkpoint_seconds": 0.008325699949637055,
+            "total_epoch_seconds": 2.7863975998479873,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 41,
+            "fit_mse_norm": 0.011363827518293805,
+            "validation_mse_norm": 0.011337685310961096,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7071116999723017,
+            "val_epoch_seconds": 0.03812159993685782,
+            "checkpoint_seconds": 0.009359000017866492,
+            "total_epoch_seconds": 2.754592299927026,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 42,
+            "fit_mse_norm": 0.011352857801557913,
+            "validation_mse_norm": 0.011663327447185123,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7246578000485897,
+            "val_epoch_seconds": 0.036885400069877505,
+            "checkpoint_seconds": 0.008483600104227662,
+            "total_epoch_seconds": 2.770026800222695,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 43,
+            "fit_mse_norm": 0.011389655884106065,
+            "validation_mse_norm": 0.011507252215999,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.9032420001458377,
+            "val_epoch_seconds": 0.037183000007644296,
+            "checkpoint_seconds": 0.011076000053435564,
+            "total_epoch_seconds": 2.9515010002069175,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 44,
+            "fit_mse_norm": 0.011296907193424483,
+            "validation_mse_norm": 0.01160875666249146,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7578617001418024,
+            "val_epoch_seconds": 0.037833800073713064,
+            "checkpoint_seconds": 0.008739399956539273,
+            "total_epoch_seconds": 2.8044349001720548,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 45,
+            "fit_mse_norm": 0.011264905645592736,
+            "validation_mse_norm": 0.01135094939526921,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.686105999862775,
+            "val_epoch_seconds": 0.03687219996936619,
+            "checkpoint_seconds": 0.008368099806830287,
+            "total_epoch_seconds": 2.7313462996389717,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 46,
+            "fit_mse_norm": 0.01117813974937283,
+            "validation_mse_norm": 0.01132465456235749,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7267612998839468,
+            "val_epoch_seconds": 0.037621499970555305,
+            "checkpoint_seconds": 0.008729299996048212,
+            "total_epoch_seconds": 2.7731120998505503,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 47,
+            "fit_mse_norm": 0.01121038535042809,
+            "validation_mse_norm": 0.011169373489204543,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.677677100058645,
+            "val_epoch_seconds": 0.03688900009728968,
+            "checkpoint_seconds": 0.009152899961918592,
+            "total_epoch_seconds": 2.7237190001178533,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 48,
+            "fit_mse_norm": 0.011091770382087744,
+            "validation_mse_norm": 0.01108416747114423,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7003909999039024,
+            "val_epoch_seconds": 0.03828280000016093,
+            "checkpoint_seconds": 0.008332700002938509,
+            "total_epoch_seconds": 2.747006499907002,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 49,
+            "fit_mse_norm": 0.011043246765664995,
+            "validation_mse_norm": 0.011031169709117262,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7231111000292003,
+            "val_epoch_seconds": 0.03687590011395514,
+            "checkpoint_seconds": 0.008926699869334698,
+            "total_epoch_seconds": 2.76891370001249,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          },
+          {
+            "epoch": 50,
+            "fit_mse_norm": 0.011011237610669381,
+            "validation_mse_norm": 0.011178934388144888,
+            "load_and_prep_seconds": 0.0,
+            "fit_epoch_seconds": 2.7160942000336945,
+            "val_epoch_seconds": 0.0371911998372525,
+            "checkpoint_seconds": 0.008174599846825004,
+            "total_epoch_seconds": 2.761459999717772,
+            "peak_vram_bytes": 2308623872,
+            "peak_rss_bytes": 0
+          }
+        ]
+      }
+    },
+    "evaluate_global_compat": {
+      "executed": true,
+      "runtime_seconds": 76.77641859999858,
+      "cached_eval_seconds": 2.0710279000923038,
+      "eval_speedup_cached_vs_evaluate_global": 37.07164862268477,
+      "micro_comparison": {
+        "n": {
+          "actual": 1796928,
+          "baseline": 1796928,
+          "exact_match": true
+        },
+        "MAE": {
+          "actual": 17.602880659309875,
+          "baseline": 17.602880659309875,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "RMSE": {
+          "actual": 30.95902167917245,
+          "baseline": 30.95902167917245,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "sMAPE_pct": {
+          "actual": 22.944557824041468,
+          "baseline": 22.944557824041468,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "P50RE_pct": {
+          "actual": 15.83170012706373,
+          "baseline": 15.83170012706373,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "P90RE_pct": {
+          "actual": 52.557657193786135,
+          "baseline": 52.557657193786135,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "P99RE_pct": {
+          "actual": 144.82129260083397,
+          "baseline": 144.82129260083397,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "R2": {
+          "actual": 0.9392276908074567,
+          "baseline": 0.9392276908074567,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        }
+      },
+      "macro_comparison": {
+        "n_groups": {
+          "actual": 40,
+          "baseline": 40,
+          "exact_match": true
+        },
+        "MAE": {
+          "actual": 27.18853426388702,
+          "baseline": 27.18853426388702,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "RMSE": {
+          "actual": 45.07261730983801,
+          "baseline": 45.07261730983801,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "sMAPE_pct": {
+          "actual": 38.41331499288101,
+          "baseline": 38.41331499288101,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "P50RE_pct": {
+          "actual": 25.959007574806492,
+          "baseline": 25.959007574806492,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "P90RE_pct": {
+          "actual": 69.15918304075689,
+          "baseline": 69.15918304075689,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "P99RE_pct": {
+          "actual": 196.33856842403603,
+          "baseline": 196.33856842403603,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        },
+        "R2": {
+          "actual": 0.818239476633239,
+          "baseline": 0.818239476633239,
+          "abs_diff": 0.0,
+          "rel_diff": 0.0
+        }
+      },
+      "per_cell_mae_max_abs_diff": 0.0,
+      "n_negative_targets_match": true
+    }
+  },
+  "extrapolated": {
+    "measured_or_extrapolated": "extrapolated",
+    "baseline_assumptions": {
+      "baseline_3_variant_seed23_hours": 9.0,
+      "baseline_3_variant_seed23_seconds": 32400.0,
+      "baseline_epoch_seconds": 239.5,
+      "note": "Proportional scaling assumes identical epoch counts and excludes one-time cache build cost; 3x single-run wall time assumes 3 variants have comparable epoch counts to unseen_cell_seed23."
+    },
+    "chunked_gpu_resident_projection": {
+      "epoch_speedup_used": 72.0163222852094,
+      "scaled_from_9h_seconds": 449.8980088386749,
+      "scaled_from_9h_minutes": 7.498300147311249,
+      "three_times_measured_full_wall_seconds": 168.60545220016502,
+      "three_times_measured_full_wall_minutes": 2.8100908700027505,
+      "per_epoch_within_6_to_12s": false,
+      "speedup_within_20_to_40x": false
+    },
+    "global_gpu_resident_projection": {
+      "epoch_speedup_used": 85.62053715375175,
+      "scaled_from_9h_seconds": 378.41388383044364,
+      "scaled_from_9h_minutes": 6.306898063840728,
+      "three_times_measured_full_wall_seconds": 470.9961740998551,
+      "three_times_measured_full_wall_minutes": 7.849936234997585,
+      "per_epoch_within_6_to_12s": false,
+      "speedup_within_20_to_40x": false
+    }
+  }
+}

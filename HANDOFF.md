@@ -1,6 +1,21 @@
 # NLDM-ANN 專案接力指南 (AGY Handoff)
 
-## 目前接續點：Global ANN / Ridge 精度比較（2026-11-11）
+## 最新接續點：特徵快取加速實測（72–85.6×）與 Seed 23 診斷完成（2026-12-04）
+
+- **詳細接力與實驗總結**：見 [SESSION_HANDOFF_2026-12-03.md](docs/SESSION_HANDOFF_2026-12-03.md)、[快取加速獨立審查報告](docs/CACHE_SPEEDUP_BENCHMARK_REPORT_2026-12-03.md)、[BUF 外推失敗模式](docs/BUF_EXTRAPOLATION_FAILURE_MODE_2026-12-03.md) 與 [Seed 23 變體對照表](experiments/seed23_diag_20261203/final_summary.md)。
+- **原 `model.pt` 驗證（VERIFIED）**：在 GTX 1070 主機以 `src/evaluate_global.py` 直接重評原 `unseen_cell_seed23_modelseed23/model.pt`，以及原程式重訓 `v0_repro_defaults`，皆與原儲存 `metrics.json` **逐位元一致（abs_diff = 0.0）**。
+- **瓶頸實測與快取加速（Teamwork Gate 1 PASS / Gate 2 PASS_WITH_NOTES）**：
+  - 實測確認原單 epoch 239.5 s 中 **99.71%（238.80 s）耗在 CPU 資料管線**（`build_feature_frame` 佔 161.42 s，其中 regex 解析 `logic_function` 佔 91.4%）；純 GTX 1070 計算僅 2.53 s/epoch。
+  - 新增 `src/feature_cache.py`、`src/train_global_cached.py`、`src/benchmark_pipeline.py`、`tests/test_cached_pipeline.py`（`pytest` CPU 14/14、CUDA 5/5 通過；六個凍結來源檔與 `experiments/asap7_generalization_v1/` 未改動）。
+  - GTX 1070 8GB 實測：`mmap` **10.36 s/epoch（23.1×）**、`cpu_pinned` **4.07 s/epoch（58.9×）**、`gpu_resident + chunked` **3.33 s/epoch（72.0×，VRAM 1.73 GiB，評估與 `evaluate_global.py` 差 0.0）**、`gpu_resident + global` **2.80 s/epoch（85.6×，VRAM 2.15 GiB）**。結論：**本機 GTX 1070 + 快取已足夠，不值得搬至 Colab T4/L4**。
+- **Seed 23 歸因與 BUF 外推確認**：
+  - 原版 seed 23 誤差高（33.25 ps）主因是 250k chunk 局部洗牌震盪 + `patience=8` 在 epoch 4 早停。調高 patience=20 降至 **16.43–17.15 ps**；改用全資料集 `global` shuffle 降至 **13.41 ps**（Macro $R^2$ 升至 **0.9409**，單 run 僅 ~2.5–3 分鐘）。
+  - `BUFx24_ASAP7_75t`（最大 drive 外推）在所有收斂變體下仍是全體最差 cell（95–140 ps），確認屬 drive 軸結構性外推限制。
+- **下一步**：回到 [EXPERIMENT_PLAN.md](docs/experiment-plan/EXPERIMENT_PLAN.md) 推進 Plan v4（補 `|y_true| >= 1 ps` 底線規則 → M0 衝突歸零與防洩漏 → M1 強基準 → M2–M3 套用 `gpu_resident + global` 快取加速）。
+
+---
+
+## 歷史接續點：Global ANN / Ridge 精度比較（2026-11-11）
 
 - 使用者已確認研究問題：**在相同輸入資訊與測試資料下，global ANN 相較 global Ridge，是否降低預測誤差，以及改善幅度多少？**
 - 本輪以精度為主；硬體不同的執行時間僅記錄，不作模型加速比較。

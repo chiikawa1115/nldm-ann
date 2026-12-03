@@ -1,0 +1,29 @@
+{
+  "keys_ok": true,
+  "hidden_dims": [
+    128,
+    128,
+    64
+  ],
+  "n_params": 30337,
+  "history_matches_json": true,
+  "epochs": 12,
+  "git_commit": "b13d5e8bda9b85813193dc1c7fe80273d19bee11",
+  "runtime_seconds": 2874.322617292404,
+  "gpu_name": "NVIDIA GeForce GTX 1070",
+  "training_config": {
+    "epochs": 50,
+    "patience": 8,
+    "batch_rows": 250000,
+    "micro_batch": 8192,
+    "lr": 0.001,
+    "weight_decay": 1e-05,
+    "hidden_dims": [
+      128,
+      128,
+      64
+    ]
+  },
+  "norm_x_mean_maxdiff_vs_metadata": 0.0,
+  "reproduces": null
+}
