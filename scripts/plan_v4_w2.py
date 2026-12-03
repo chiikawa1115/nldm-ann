@@ -26,10 +26,11 @@ sys.path.insert(0, str(REPO / "src"))
 from plan_v4_data import (  # noqa: E402
     TABLE_KEY, load_delay_rows, provenance, verify_parquet, write_json,
 )
+from conflict_report import _conflict_mask, _row_hash  # noqa: E402
 from plan_v4_features import build_v4_feature_frame, column_groups  # noqa: E402
 from plan_v4_splits import (  # noqa: E402
-    assert_group_disjoint, e1_manifests, e2_manifests, e3_manifests, e4_manifests,
-    l0_table_sample, resolve_labels,
+    assert_group_disjoint, assert_validation_disjoint, e1_manifests, e2_manifests,
+    e3_manifests, e4_manifests, l0_table_sample, resolve_labels, resolve_split,
 )
 
 FEATURE_CODE = ["src/features.py", "src/arc_features.py", "src/plan_v4_features.py",
@@ -42,6 +43,20 @@ def code_hash(files: list[str]) -> str:
         # Normalise line endings so Windows (CRLF checkout) and Linux hash the same.
         digest.update((REPO / name).read_bytes().replace(b"\r\n", b"\n"))
     return digest.hexdigest()
+
+
+def feature_conflicts(features: pd.DataFrame, target: pd.Series) -> dict:
+    """Rows whose feature vector also occurs with a different delay (M0-01).
+
+    The gate is on every cached column (same input set as the W1 check: base
+    features + when + related_pin). The count without the pin cap group is
+    reported for the "no pin cap" ablation but does not fail the run.
+    """
+    no_cap = features.drop(columns=column_groups(list(features.columns))["pin_cap"])
+    return {
+        "rows_all_columns": int(_conflict_mask(_row_hash(features), target).sum()),
+        "rows_without_pin_cap": int(_conflict_mask(_row_hash(no_cap), target).sum()),
+    }
 
 
 def file_hash(path: Path) -> str:
@@ -81,16 +96,23 @@ def main() -> None:
         n_test = int((labels == "test").sum())
         if n_test == 0 or n_test == len(rows):
             raise AssertionError(f"degenerate split: {manifest}")
+        validation_rows = {}
+        for seed in manifest.get("train_seeds", [manifest.get("split_seed")]):
+            split = resolve_split(rows, manifest, seed)
+            assert_validation_disjoint(rows, split, manifest)
+            validation_rows[str(seed)] = int((split == "validation").sum())
         tag = {"E1": lambda m: f"seed{m['split_seed']}_r{int(m['point_test_ratio'] * 100)}",
                "E2": lambda m: m["heldout_vt"],
                "E3": lambda m: m["heldout_cell_base"].replace("_ASAP7_75t", ""),
                "E4": lambda m: m["heldout_corner"]}[manifest["experiment"]](manifest)
         name = f"{manifest['experiment']}_{tag}.json"
-        manifest = {**manifest, "test_rows": n_test, "train_rows": len(rows) - n_test}
+        manifest = {**manifest, "test_rows": n_test, "train_rows": len(rows) - n_test,
+                    "validation_rows_by_seed": validation_rows}
         write_json(args.out_dir / name, manifest)
         index.append({"path": name, "sha256": file_hash(args.out_dir / name)})
         checks.append({"manifest": name, "test_rows": n_test})
-    print(f"[manifests] {len(index)} written, all group-disjoint, {time.time() - start:.0f}s")
+    print(f"[manifests] {len(index)} written, test and validation group-disjoint, "
+          f"{time.time() - start:.0f}s")
 
     tables = rows.drop_duplicates(TABLE_KEY)[TABLE_KEY + ["family", "topology_type"]]
     l0 = l0_table_sample(tables)
@@ -110,6 +132,9 @@ def main() -> None:
         return
 
     features = build_v4_feature_frame(rows)
+    print(f"[features] {features.shape}, {time.time() - start:.0f}s")
+    conflicts = feature_conflicts(features, rows["value"])
+    print(f"[conflicts] {conflicts}, {time.time() - start:.0f}s")
     ch = code_hash(FEATURE_CODE)
     stem = f"features_{sha[:12]}_{ch[:12]}"
     args.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -123,8 +148,14 @@ def main() -> None:
         "columns": list(features.columns), "groups": column_groups(list(features.columns)),
         "row_order": TABLE_KEY + ["slew", "load"],
         "matrix_sha256": hashlib.sha256(matrix.tobytes()).hexdigest(),
+        "conflicts": conflicts,
     })
     print(f"[cache] {stem} {matrix.shape}, {time.time() - start:.0f}s")
+    # Checked after the cache is written so a failure still leaves the artifacts to inspect.
+    if conflicts["rows_all_columns"]:
+        raise SystemExit(f"M0-01 FAIL: feature conflicts remain: {conflicts}")
+    print("M0-01 PASS: zero feature conflicts on the full mainline "
+          f"(without pin cap: {conflicts['rows_without_pin_cap']:,} rows, informational)")
 
 
 if __name__ == "__main__":

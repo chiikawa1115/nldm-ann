@@ -13,10 +13,14 @@ from arc_features import (
     canonical_pins, parse_sop, pin_structure, when_slots,
 )
 from conflict_report import _conflict_mask, _row_hash
-from plan_v4_features import build_v4_feature_frame, reference_pin_caps
+from plan_v4_features import (
+    PIN_CAP_COLUMNS, RAW_PIN_CAP_COLUMN, build_v4_feature_frame, column_groups,
+    reference_pin_caps,
+)
 from plan_v4_splits import (
-    assert_group_disjoint, e1_manifests, e2_manifests, e3_manifests, e4_manifests,
-    l0_table_sample, random_point_test_mask, resolve_labels,
+    SEEDS, assert_group_disjoint, assert_validation_disjoint, e1_manifests, e2_manifests,
+    e3_manifests, e4_manifests, l0_table_sample, random_point_test_mask, resolve_labels,
+    resolve_split, validation_vt,
 )
 from test_plan_v4_w1 import golden_rows
 
@@ -115,6 +119,91 @@ def test_v4_feature_frame_shape_and_ordinals():
         "LVT": 1.0, "RVT": 2.0, "SLVT": 0.0, "SRAM": 3.0}
     assert features["corner_ordinal"].groupby(rows["corner"]).first().to_dict() == {
         "FF": 0.0, "SS": 2.0, "TT": 1.0}
+
+
+def test_raw_pin_cap_is_never_a_base_feature():
+    rows = golden_rows(cells=("INVx1", "INVx2"))
+    features = build_v4_feature_frame(rows)
+    assert RAW_PIN_CAP_COLUMN not in features.columns
+    groups = column_groups(list(features.columns))
+    assert not any("pin_cap" in c for c in groups["base_other"])
+    assert set(groups["pin_cap"]) == set(PIN_CAP_COLUMNS)
+    assert set(groups["pvt"]) == {"process_code", "nom_voltage_v", "nom_temperature_c"}
+    assert not set(groups["pvt"]) & set(groups["base_other"])
+    assert np.allclose(features["pin_cap_own"], rows[RAW_PIN_CAP_COLUMN])
+    # Selecting every group except pin_cap must not reveal the row's own pin cap.
+    no_cap = [c for name, cols in groups.items() if name != "pin_cap" for c in cols]
+    assert not any("pin_cap" in c for c in no_cap)
+    with pytest.raises(ValueError):
+        column_groups(list(features.columns) + ["extra_pin_cap_ff"])
+
+
+def test_e2_validation_pin_cap_column_hides_heldout_vt():
+    """With the manifest's pin cap column, held-out VT rows look like the reference VT."""
+    rows = golden_rows(cells=("INVx1",))
+    rows["related_pin_cap_ff"] = rows["vt_class"].map(
+        {"SLVT": 1.0, "LVT": 2.0, "RVT": 3.0, "SRAM": 4.0})
+    features = build_v4_feature_frame(rows)
+    for manifest in e2_manifests("x"):
+        column = features[manifest["pin_cap_feature"]]
+        held = rows["vt_class"] == manifest["heldout_vt"]
+        ref = rows["vt_class"] == manifest["reference_vt"]
+        assert column[held].unique().tolist() == column[ref].unique().tolist()
+        assert manifest["heldout_vt"] != manifest["reference_vt"]
+
+
+def test_validation_is_group_level_and_never_touches_test():
+    rows = golden_rows(cells=("INVx1", "INVx2", "INVx4"))
+    manifests = (e1_manifests("x") + e2_manifests("x") + e3_manifests(catalog_for(rows), "x")
+                 + e4_manifests("x"))
+    for manifest in manifests:
+        test = resolve_labels(rows, manifest) == "test"
+        for seed in manifest.get("train_seeds", [manifest.get("split_seed")]):
+            split = resolve_split(rows, manifest, seed, fraction=0.3)  # tiny synthetic set
+            assert ((split == "test") == test).all()          # test partition unchanged
+            assert_validation_disjoint(rows, split, manifest)
+            assert (split == "train").any() and "validation_rule" in manifest
+
+
+def test_e2_validation_vt_rotates_and_excludes_heldout():
+    for manifest in e2_manifests("x"):
+        picked = {validation_vt(manifest, seed) for seed in SEEDS}
+        assert manifest["heldout_vt"] not in picked and len(picked) == 3
+
+
+def test_validation_check_catches_point_level_and_test_leaks():
+    rows = golden_rows(cells=("INVx1", "INVx2", "INVx4"))
+    e3 = e3_manifests(catalog_for(rows), "x")[1]
+    split = resolve_split(rows, e3, SEEDS[0], fraction=0.3)
+    leaked = split.copy()
+    leaked[np.flatnonzero(split == "test")[0]] = "validation"   # a test table in validation
+    with pytest.raises(AssertionError):
+        assert_validation_disjoint(rows, leaked, e3)
+    e1 = e1_manifests("x")[0]
+    split = resolve_split(rows, e1, e1["split_seed"], fraction=0.3)
+    val_rows = np.flatnonzero(split == "validation")
+    point_level = split.copy()
+    point_level[val_rows[0]] = "train"                          # half a table in validation
+    with pytest.raises(AssertionError):
+        assert_validation_disjoint(rows, point_level, e1)
+    e2 = e2_manifests("x")[0]
+    split = resolve_split(rows, e2, SEEDS[0])
+    split[np.flatnonzero(split == "validation")[0]] = "train"   # a VT split across partitions
+    with pytest.raises(AssertionError):
+        assert_validation_disjoint(rows, split, e2)
+
+
+def test_feature_conflict_gate_detects_when_conflict():
+    sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
+    from plan_v4_w2 import feature_conflicts
+    from features import build_feature_frame
+    rows = ao21_rows()                         # RVT/TT only, so build the v4 columns directly
+    base = build_feature_frame(rows).drop(columns=[RAW_PIN_CAP_COLUMN])
+    v4 = pd.concat([base, arc_feature_frame(rows)], axis=1).assign(
+        pin_cap_own=rows[RAW_PIN_CAP_COLUMN])
+    assert feature_conflicts(v4, rows["value"])["rows_all_columns"] == 0
+    base = build_feature_frame(rows).drop(columns=[RAW_PIN_CAP_COLUMN])   # 42-dim, no when
+    assert feature_conflicts(base.assign(pin_cap_own=0.0), rows["value"])["rows_all_columns"] > 0
 
 
 def test_random_point_mask_exact_counts_and_seed_dependence():

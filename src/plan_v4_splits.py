@@ -1,8 +1,10 @@
 """PLAN v4 W2: E1–E4 split manifests, L0 table sample, and label resolution.
 
 A manifest is a small JSON contract; `resolve_labels` turns it into per-row
-train/test labels on the mainline delay rows. Every split is defined on whole
-groups (table, VT, cell_base, corner) before expanding to points (PLAN 5).
+train/test labels on the mainline delay rows, and `resolve_split` additionally
+carves a group-level validation partition out of train for a given seed. Every
+split is defined on whole groups (table, VT, cell_base, corner) before expanding
+to points (PLAN 5, 7.2).
 """
 
 from __future__ import annotations
@@ -55,6 +57,7 @@ def e1_manifests(dataset_sha: str) -> list[dict]:
         "group_key": TABLE_KEY,
         "assignment_rule": "per table, rank points by mix64(hash(table key, slew, load) ^ seed); "
                            "lowest round(n*ratio) clipped to [1, n-1] are test",
+        "validation_rule": VALIDATION_RULE["E1"],
     } for ratio in E1_RATIOS for seed in SEEDS]
 
 
@@ -65,6 +68,7 @@ def e2_manifests(dataset_sha: str) -> list[dict]:
         "reference_vt": "LVT" if vt == "RVT" else "RVT",
         "pin_cap_feature": "pin_cap_ref_vt_lvt" if vt == "RVT" else "pin_cap_ref_vt",
         "vt_encoding": "vt_ordinal (one-hot only as negative-control ablation)",
+        "validation_rule": VALIDATION_RULE["E2"],
         "train_seeds": list(SEEDS),
     } for i, vt in enumerate(VT_ORDER)]
 
@@ -81,6 +85,7 @@ def e3_manifests(catalog: pd.DataFrame, dataset_sha: str) -> list[dict]:
                 "family": group["family"].iloc[0], "heldout_cell_base": cell,
                 "heldout_size": size, "type_sizes": sizes,
                 "regime": "extrapolation" if size in (min(sizes), max(sizes)) else "interpolation",
+                "validation_rule": VALIDATION_RULE["E3"],
                 "train_seeds": list(SEEDS),
             })
     return out
@@ -91,6 +96,7 @@ def e4_manifests(dataset_sha: str) -> list[dict]:
         "schema_version": 1, "experiment": "E4", "mode": "leave_one_corner_out",
         "dataset_sha256": dataset_sha, "heldout_corner": corner, "fold": i,
         "exploratory": True, "primary_claim": corner == "TT",
+        "validation_rule": VALIDATION_RULE["E4"],
         "pin_cap_feature": None if corner == "TT" else "pin_cap_ref_tt",
         "note": "P/V/T are collinear across the three corners; FF/SS held out is 2-point "
                 "extrapolation (PLAN 5)",
@@ -129,6 +135,64 @@ def resolve_labels(df: pd.DataFrame, manifest: dict) -> np.ndarray:
     else:
         raise ValueError(f"unknown mode {mode}")
     return np.where(test, "test", "train")
+
+
+VALIDATION_TABLE_FRACTION = 0.10
+VALIDATION_RULE = {
+    "E1": "10% of tables (hash of table key ^ seed); their train points become validation",
+    "E2": "leave one of the three training VTs out, rotated by seed index",
+    "E3": "10% of training tables (whole tables); leave-one-size-out validation would leave "
+          "3-size types with a single training size",
+    "E4": "10% of training tables (whole tables)",
+}
+
+
+def validation_vt(manifest: dict, seed: int) -> str:
+    """E2: one training VT acts as the 'unseen VT' for early stopping / tuning."""
+    train_vts = [v for v in VT_ORDER if v != manifest["heldout_vt"]]
+    return train_vts[SEEDS.index(seed) % len(train_vts)]
+
+
+def validation_table_mask(df: pd.DataFrame, seed: int,
+                          fraction: float = VALIDATION_TABLE_FRACTION) -> np.ndarray:
+    """Rows of a seed-dependent ~fraction of tables; whole tables, never single points."""
+    identity = pd.util.hash_pandas_object(df[TABLE_KEY], index=False).to_numpy(dtype=np.uint64)
+    hashes = _mix64(identity ^ np.uint64(seed) ^ np.uint64(0x5641_4C49_4441_5445))  # "VALIDATE"
+    return (hashes % np.uint64(1_000_000)) < np.uint64(round(fraction * 1_000_000))
+
+
+def resolve_split(df: pd.DataFrame, manifest: dict, seed: int,
+                  fraction: float = VALIDATION_TABLE_FRACTION) -> np.ndarray:
+    """'train' / 'validation' / 'test' per row. Test is identical to `resolve_labels`;
+    validation is carved from the training partition at group level (PLAN 7.2)."""
+    labels = resolve_labels(df, manifest).astype(object)
+    train = labels == "train"
+    if manifest["mode"] == "leave_one_vt_out":
+        val = (df["vt_class"] == validation_vt(manifest, seed)).to_numpy()
+    else:
+        val = validation_table_mask(df, seed, fraction)
+    labels[train & val] = "validation"
+    return labels.astype(str)
+
+
+def assert_validation_disjoint(df: pd.DataFrame, labels: np.ndarray, manifest: dict) -> None:
+    """Validation never touches test groups and is made of whole groups (VT or table)."""
+    is_val, is_test = labels == "validation", labels == "test"
+    if not is_val.any():
+        raise AssertionError("empty validation partition")
+    if manifest["mode"] == "leave_one_vt_out":
+        group = df["vt_class"].to_numpy()
+        if set(group[is_val]) & set(group[is_test]):
+            raise AssertionError("validation VT overlaps the held-out VT")
+        if pd.Series(is_val[~is_test]).groupby(group[~is_test]).nunique().gt(1).any():
+            raise AssertionError("a training VT is split between train and validation")
+        return
+    codes = table_codes(df)
+    if manifest["mode"] != "random_point" and set(codes[is_val]) & set(codes[is_test]):
+        raise AssertionError("validation table overlaps a test table")
+    # Within each table, the non-test points are all train or all validation.
+    if pd.Series(is_val[~is_test]).groupby(codes[~is_test]).nunique().gt(1).any():
+        raise AssertionError("a table is split between train and validation")
 
 
 def assert_group_disjoint(df: pd.DataFrame, labels: np.ndarray, manifest: dict) -> None:

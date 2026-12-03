@@ -15,7 +15,15 @@ from features import build_feature_frame
 from plan_v4_data import CORNER_ORDER, VT_ORDER
 
 ORDINAL_COLUMNS = ["vt_ordinal", "corner_ordinal", "is_rise"]
-PIN_CAP_COLUMNS = ["pin_cap_own", "pin_cap_ref_vt", "pin_cap_ref_vt_lvt", "pin_cap_ref_tt"]
+PIN_CAP_COLUMNS = ["pin_cap_own", "pin_cap_ref_vt", "pin_cap_ref_vt_lvt", "pin_cap_ref_tt",
+                   "related_pin_cap_missing"]
+# The v1 base frame carries the row's own pin cap; v4 keeps it only as `pin_cap_own`
+# inside the pin_cap group so a "base" column selection can never leak a held-out
+# VT's / corner's own value (reviewer finding 2026-12-03).
+RAW_PIN_CAP_COLUMN = "related_pin_cap_ff"
+# Collinear with corner_ordinal on ASAP7's three corners; kept in the cache but
+# outside base_other so the mainline (corner_ordinal only) never picks them up.
+PVT_COLUMNS = ["process_code", "nom_voltage_v", "nom_temperature_c"]
 
 
 def reference_pin_caps(df: pd.DataFrame) -> pd.DataFrame:
@@ -42,7 +50,7 @@ def reference_pin_caps(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_v4_feature_frame(df: pd.DataFrame) -> pd.DataFrame:
-    base = build_feature_frame(df)
+    base = build_feature_frame(df).drop(columns=[RAW_PIN_CAP_COLUMN])
     arcs = arc_feature_frame(df)
     extra = pd.DataFrame(index=df.index)
     extra["vt_ordinal"] = df["vt_class"].map({v: i for i, v in enumerate(VT_ORDER)})
@@ -57,11 +65,17 @@ def build_v4_feature_frame(df: pd.DataFrame) -> pd.DataFrame:
 
 def column_groups(columns: list[str]) -> dict[str, list[str]]:
     vt_onehot = [c for c in columns if c.startswith("vt_") and c != "vt_ordinal"]
+    base_other = [c for c in columns if c not in set(ARC_FEATURE_COLUMNS)
+                  | set(ORDINAL_COLUMNS) | set(PIN_CAP_COLUMNS) | set(PVT_COLUMNS)
+                  | set(vt_onehot)]
+    stray = [c for c in base_other if "pin_cap" in c]
+    if stray:
+        raise ValueError(f"pin cap columns outside the pin_cap group: {stray}")
     return {
         "arc": list(ARC_FEATURE_COLUMNS),
         "ordinal": list(ORDINAL_COLUMNS),
-        "pin_cap": list(PIN_CAP_COLUMNS),
+        "pin_cap": [c for c in PIN_CAP_COLUMNS if c in columns],
         "vt_onehot": vt_onehot,
-        "base_other": [c for c in columns if c not in set(ARC_FEATURE_COLUMNS)
-                       | set(ORDINAL_COLUMNS) | set(PIN_CAP_COLUMNS) | set(vt_onehot)],
+        "pvt": [c for c in PVT_COLUMNS if c in columns],
+        "base_other": base_other,
     }
