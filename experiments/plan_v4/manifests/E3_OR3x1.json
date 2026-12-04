@@ -21,5 +21,13 @@
     1.0,
     2.0,
     4.0
-  ]
+  ],
+  "validation_rows_by_seed": {
+    "11": 607404,
+    "23": 587069,
+    "37": 595007,
+    "53": 591430,
+    "71": 590156
+  },
+  "validation_rule": "10% of training tables (whole tables); leave-one-size-out validation would leave 3-size types with a single training size"
 }

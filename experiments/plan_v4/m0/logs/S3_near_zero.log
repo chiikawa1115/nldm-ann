@@ -1,0 +1,14 @@
+{
+  "cache_stem": "features_79ae211cec38_cd58daca32de",
+  "threshold_ps": 1.0,
+  "rows": 5978980,
+  "rows_abs_below_threshold": 1402,
+  "fraction_abs_below_threshold": 0.00023448815684280598,
+  "rows_negative": 4280,
+  "rows_zero": 0,
+  "min_ps": -32.98780059814453,
+  "p001_ps": 2.1118575184345247,
+  "max_fraction_allowed": 0.01,
+  "status": "PASS"
+}
+NEAR-ZERO PASS

@@ -6,7 +6,6 @@
     "nom_voltage_v",
     "nom_temperature_c",
     "drive_strength",
-    "related_pin_cap_ff",
     "drive_strength_missing",
     "related_pin_cap_missing",
     "n_input_pins",
@@ -70,16 +69,118 @@
     "pin_cap_ref_vt_lvt",
     "pin_cap_ref_tt"
   ],
-  "dataset_sha256": "79ae211cec386a170455f6fdf0d38c1043d835786408d5aa93c94a1bec855ba5",
-  "environment": {
+  "conflicts": {
+    "rows_all_columns": 0,
+    "rows_without_pin_cap": 10584
+  },
+  "feature_code_sha256": "cd58daca32de21ff958cc3b39b63d910f8d5cf74a51457e35c2e6bc16586477e",
+  "groups": {
+    "arc": [
+      "pin_influence",
+      "pin_n_terms",
+      "pin_term_len",
+      "pin_group_size",
+      "func_n_terms",
+      "func_n_inputs",
+      "when_slot0",
+      "when_slot1",
+      "when_slot2",
+      "when_slot3",
+      "when_slot4",
+      "when_slot5",
+      "when_slot6",
+      "when_slot7",
+      "when_slot8",
+      "when_n_terms",
+      "sense_positive_unate",
+      "sense_negative_unate",
+      "sense_non_unate",
+      "output_index"
+    ],
+    "base_other": [
+      "log_slew",
+      "log_load",
+      "drive_strength",
+      "drive_strength_missing",
+      "n_input_pins",
+      "n_output_pins",
+      "function_input_count",
+      "function_not_count",
+      "function_and_count",
+      "function_or_count",
+      "function_xor_count",
+      "logic_INV",
+      "logic_BUF",
+      "logic_AND",
+      "logic_NAND",
+      "logic_OR",
+      "logic_NOR",
+      "logic_XOR",
+      "logic_XNOR",
+      "logic_AO",
+      "logic_AOI",
+      "logic_OA",
+      "logic_OAI",
+      "logic_MUX",
+      "logic_DFF",
+      "logic_LATCH",
+      "logic_CLOCK",
+      "logic_OTHER",
+      "table_cell_rise",
+      "table_cell_fall",
+      "table_rise_transition",
+      "table_fall_transition"
+    ],
+    "ordinal": [
+      "vt_ordinal",
+      "corner_ordinal",
+      "is_rise"
+    ],
+    "pin_cap": [
+      "pin_cap_own",
+      "pin_cap_ref_vt",
+      "pin_cap_ref_vt_lvt",
+      "pin_cap_ref_tt",
+      "related_pin_cap_missing"
+    ],
+    "pvt": [
+      "process_code",
+      "nom_voltage_v",
+      "nom_temperature_c"
+    ],
+    "vt_onehot": [
+      "vt_SLVT",
+      "vt_LVT",
+      "vt_RVT",
+      "vt_SRAM",
+      "vt_UNKNOWN"
+    ]
+  },
+  "matrix_sha256": "df65d677ec7c71bb285bc386dbcbeb1fb97151edf59f58c081133c41eb3867bd",
+  "provenance": {
+    "dataset": "asap7_nldm.parquet",
+    "dataset_sha256": "79ae211cec386a170455f6fdf0d38c1043d835786408d5aa93c94a1bec855ba5",
+    "dataset_verified_by": "file_sha256",
+    "git_commit": "aabd95e5cc9c45c79d8944a52b2d2f7e78e4d238",
+    "git_dirty_src": false,
+    "local_parquet_sha256": "79ae211cec386a170455f6fdf0d38c1043d835786408d5aa93c94a1bec855ba5",
     "numpy": "2.5.2",
     "pandas": "3.0.5",
-    "python": "3.12.10"
+    "python": "3.12.15",
+    "source_commit": "da37dce1cef69bb75efbc2dc18ed95a29651295b"
   },
-  "feature_code_sha256": "903d6560cd8b711b3ac7b17f3dc632a1be3fb0ecfe95a382868e8f8e439d4103",
-  "generated_at_commit": "30572a9d38888241d414ede57c887ab813c1f1ae",
-  "matrix_sha256": "95ddc895a6a044dc485848fefb019d112be23bd8e23e0f96b7e75030e3f6bc88",
-  "note": "Dev machine feature cache; plan_v4_preflight.py compares the GPU host's matrix hash with this.",
-  "rows": 5978980,
-  "stem": "features_79ae211cec38_903d6560cd8b"
+  "row_order": [
+    "cell_base",
+    "vt_class",
+    "corner",
+    "output_pin",
+    "related_pin",
+    "timing_sense",
+    "timing_type",
+    "when",
+    "table_type",
+    "slew",
+    "load"
+  ],
+  "rows": 5978980
 }

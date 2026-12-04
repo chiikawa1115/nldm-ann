@@ -16,5 +16,13 @@
     53,
     71
   ],
+  "validation_rows_by_seed": {
+    "11": 1494402,
+    "23": 1494402,
+    "37": 1494402,
+    "53": 1494402,
+    "71": 1494402
+  },
+  "validation_rule": "one training VT other than the reference VT (whose pin cap is the input feature) is validation, rotated by seed index",
   "vt_encoding": "vt_ordinal (one-hot only as negative-control ablation)"
 }

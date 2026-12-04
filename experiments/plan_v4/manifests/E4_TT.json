@@ -17,5 +17,13 @@
     37,
     53,
     71
-  ]
+  ],
+  "validation_rows_by_seed": {
+    "11": 407582,
+    "23": 390726,
+    "37": 396900,
+    "53": 393715,
+    "71": 394352
+  },
+  "validation_rule": "10% of training tables (whole tables)"
 }

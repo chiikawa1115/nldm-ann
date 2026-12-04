@@ -1,12 +1,12 @@
 {
   "cache": {
     "matches_other_machine": true,
-    "matrix_sha256": "95ddc895a6a044dc485848fefb019d112be23bd8e23e0f96b7e75030e3f6bc88",
+    "matrix_sha256": "df65d677ec7c71bb285bc386dbcbeb1fb97151edf59f58c081133c41eb3867bd",
     "shape": [
       5978980,
-      69
+      68
     ],
-    "stem": "features_79ae211cec38_903d6560cd8b"
+    "stem": "features_79ae211cec38_cd58daca32de"
   },
   "cuda": {
     "arch_list": [
@@ -25,7 +25,7 @@
     "cuda_build": "12.6",
     "driver_cuda": null,
     "gpu": "NVIDIA GeForce GTX 1070",
-    "matmul_4096_x10_seconds": 0.8,
+    "matmul_4096_x10_seconds": 0.581,
     "torch": "2.14.1+cu126",
     "train_step_loss_cpu": 1.0294996500015259,
     "train_step_loss_gpu": 1.0294997692108154,

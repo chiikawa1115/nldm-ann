@@ -18,5 +18,9 @@
   "schema_version": 1,
   "split_seed": 11,
   "test_rows": 2928480,
-  "train_rows": 3050500
+  "train_rows": 3050500,
+  "validation_rows_by_seed": {
+    "11": 310050
+  },
+  "validation_rule": "10% of tables (hash of table key ^ seed); their train points become validation"
 }
