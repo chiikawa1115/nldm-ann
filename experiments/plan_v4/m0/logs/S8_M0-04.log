@@ -1,0 +1,1 @@
+[DONE] types=['INV'] tf=zscore seed=11 epochs=3000 best_epoch=997 train_micro_R2=0.999898 train_micro_MAE=0.6209 val_macro_MAE=2.9446 val_macro_P99RE=24.60% val_neg_MAE=0.5116728051781791 (n=1) sec/ep=0.0030 vram=22.66MiB total=33.65s
