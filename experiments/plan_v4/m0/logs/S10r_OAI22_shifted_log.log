@@ -1,0 +1,1 @@
+[DONE] types=['OAI22'] tf=shifted_log seed=11 epochs=722 best_epoch=572 train_micro_R2=0.999837 train_micro_MAE=0.5851 val_macro_MAE=0.7517 val_macro_P99RE=6.95% val_neg_MAE=0.44844843770916437 (n=9) sec/ep=0.0458 vram=39.32MiB total=57.79s

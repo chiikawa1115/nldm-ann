@@ -1,0 +1,1 @@
+[DONE] types=['BUF'] tf=zscore seed=11 epochs=661 best_epoch=511 train_micro_R2=0.999464 train_micro_MAE=1.1976 val_macro_MAE=1.4075 val_macro_P99RE=7.88% val_neg_MAE=None (n=0) sec/ep=0.0108 vram=21.97MiB total=34.11s

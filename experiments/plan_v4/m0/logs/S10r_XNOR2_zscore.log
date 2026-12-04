@@ -1,0 +1,1 @@
+[DONE] types=['XNOR2'] tf=zscore seed=11 epochs=673 best_epoch=523 train_micro_R2=0.999498 train_micro_MAE=1.1462 val_macro_MAE=3.2911 val_macro_P99RE=28.51% val_neg_MAE=7.052464282308904 (n=2) sec/ep=0.0155 vram=25.23MiB total=37.09s

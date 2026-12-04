@@ -1,0 +1,1 @@
+[DONE] types=['BUF'] tf=signed_log seed=11 epochs=2019 best_epoch=1869 train_micro_R2=0.999845 train_micro_MAE=0.5339 val_macro_MAE=0.7805 val_macro_P99RE=3.12% val_neg_MAE=None (n=0) sec/ep=0.0114 vram=21.97MiB total=49.65s

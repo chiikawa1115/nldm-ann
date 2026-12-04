@@ -1,0 +1,1 @@
+[DONE] types=['INV'] tf=signed_log seed=11 epochs=1494 best_epoch=1344 train_micro_R2=0.999761 train_micro_MAE=0.6515 val_macro_MAE=1.3755 val_macro_P99RE=7.88% val_neg_MAE=0.6436397291216487 (n=1) sec/ep=0.0117 vram=24.24MiB total=44.09s
