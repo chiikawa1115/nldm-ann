@@ -1,6 +1,25 @@
 # NLDM-ANN 專案接力指南 (AGY Handoff)
 
-## 最新接續點：特徵快取加速實測（72–85.6×）與 Seed 23 診斷完成（2026-12-04）
+## 最新接續點：Plan v4 M0 桌機流水線（2026-12-04 22:42 — S0 PASS，S1 待重跑至 S11）
+
+- **Git 分支 / Commit**：`plan-v4` @ `9712393`（已 pull 至 `6f6f897` 並 push `FAILED_S1.md`）
+- **執行手冊**：[PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md](docs/PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md)（S0–S11，做完 S11 停止、不進入 M1）
+- **Python 環境**：`F:\ana\envs\nldm-v4\python.exe`（conda `nldm-v4`，GTX 1070 8GB）
+- **已完成**：
+  - 12/03 遺留的 20 個 untracked log／暫存資料夾已備份移至 repo 外的 `C:\Users\User\claude_project\untracked_backup_20261204`。
+  - **S0 PASS**：`git status` 乾淨，`pytest tests/test_plan_v4_w1.py tests/test_plan_v4_w2.py` **40 passed in 9.26s**。
+- **中斷原因（S1 首次失敗）**：
+  - 執行 `scripts/plan_v4_w2.py` 於 `src/plan_v4_data.py:135` 發生 `pyarrow.lib.ArrowMemoryError: malloc of size 982806400 failed`（當時系統可用虛擬記憶體僅 8.37 GB）。
+  - 已依規則 5 寫入 [FAILED_S1.md](experiments/plan_v4/m0/FAILED_S1.md) 並連同 [S1_plan_v4_w2.log](experiments/plan_v4/m0/logs/S1_plan_v4_w2.log) commit & push（`9712393`），未修改任何程式碼。
+  - 後續量測主機記憶體已釋放至 **14.32 GB 可用實體 RAM / 19.09 GB 可用虛擬記憶體（Commit）**。
+- **下一步（接力即做）**：
+  1. 若本 `HANDOFF.md` 尚未 commit，先 commit 或保留乾淨工作目錄（注意 S0/S2 對 `git status` 的要求）。
+  2. 從 **S1** 重跑 `scripts/plan_v4_w2.py`，通過後依序完成 **S2 → S11**（S1–S5 M0-01/M0-02 → S6 `src/plan_v4_metrics.py` → S7 文件修正 → S8 `src/plan_v4_train.py` + M0-04 tiny overfit → S9–S10 M0-03 15 runs target transform pilot → S11 停止並回報）。
+  3. 嚴守手冊規則 0：不可修改 6 個凍結檔、不可 commit parquet/`data/cache/`/`.pt`/`metadata.json`、M0 不算 test 指標、log 用 `cmd /c "... > LOG 2>&1"`。
+
+---
+
+## 歷史接續點：特徵快取加速實測（72–85.6×）與 Seed 23 診斷完成（2026-12-04）
 
 - **詳細接力與實驗總結**：見 [SESSION_HANDOFF_2026-12-03.md](docs/SESSION_HANDOFF_2026-12-03.md)、[快取加速獨立審查報告](docs/CACHE_SPEEDUP_BENCHMARK_REPORT_2026-12-03.md)、[BUF 外推失敗模式](docs/BUF_EXTRAPOLATION_FAILURE_MODE_2026-12-03.md) 與 [Seed 23 變體對照表](experiments/seed23_diag_20261203/final_summary.md)。
 - **原 `model.pt` 驗證（VERIFIED）**：在 GTX 1070 主機以 `src/evaluate_global.py` 直接重評原 `unseen_cell_seed23_modelseed23/model.pt`，以及原程式重訓 `v0_repro_defaults`，皆與原儲存 `metrics.json` **逐位元一致（abs_diff = 0.0）**。
