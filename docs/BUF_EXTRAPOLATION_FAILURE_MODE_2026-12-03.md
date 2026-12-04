@@ -23,4 +23,4 @@
 ## 未驗證
 
 - 為何外推失敗（特徵尺度、`drive_strength` 與 `related_pin_cap_ff` 的共線性、BUF 的非單調行為）尚未做原因分析，上面只是現象描述。
-- `model.pt` 是否可載入與能否重現 `metrics.json` **尚未驗證**（重新評估的指令未獲核准）。
+- `model.pt` 是否可載入與能否重現 `metrics.json`：**已驗證**：重評與 `metrics.json` 逐位元一致，見 `docs/SESSION_HANDOFF_2026-12-03.md` 1.A。
