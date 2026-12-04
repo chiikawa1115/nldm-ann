@@ -290,3 +290,72 @@ foreach ($t in $types) { foreach ($tf in "zscore","signed_log","shifted_log") {
 5. 實際花的時間。
 
 M1 開始前要和使用者確認的事：L0 的 300–400 張子集、E2 校準 cell 清單，以及 `EXPERIMENT_PLAN.md` 最後一節列出、待和老師討論的統計項目。
+
+---
+
+## 第四階段：S9′–S11′ 重跑 M0-03（2026-12-04 補充）
+
+**已完成 S0–S11 的桌機從這裡開始**。先執行 `git status --short`（必須乾淨）、`git pull origin plan-v4`、`conda activate nldm-v4`。
+
+### 為什麼要重跑
+
+第一次 M0-03（commit `25621c1`）的 15 個 run 中，有 14 個的 `best_epoch` 在 193–200，也就是到第 200 個 epoch 時 validation 誤差都還在下降，模型沒有收斂；另外 1 個（XNOR2 / zscore）在第 148 個 epoch 因 patience 20 提前停止，同樣只經過約 150 次參數更新。
+原因是 S10 的設定 `epochs 200` 加 `micro-batch 8192`（手冊撰寫者的錯誤，不是執行者的錯誤）。每個 type 的訓練列只有 4k–26k，
+每個 epoch 只更新 1–4 次參數，INV、BUF、XNOR2 總共只更新約 200 次。這樣比到的是「哪個變換在訓練初期收斂得快」，不是最後的準確度。
+
+重跑的理由「14/15 個 run 沒收斂，且全部 run 只有 148–800 次參數更新」可以客觀檢查，跟哪個變換勝出無關。重跑**只改訓練量**，types、manifest、seed、三種 transform、
+模型大小、lr、weight decay，以及 S9 的三條判定規則都不變。**不論重跑結果選出哪個變換，都直接採用**，不再依結果調整。
+
+### S9′. 寫重跑計畫並在訓練前 commit
+
+1. 在 `experiments/plan_v4/m0/M0-03/summary.md` 最上方加一段：
+   `> **已被取代（2026-12-04）**：本次 15 個 run 中 14 個 best_epoch 在 193–200（另 1 個在 148 提前停止），訓練未收斂（epochs 200 × micro-batch 8192，每個 epoch 僅 1–4 次參數更新）。改以 M0-03r（experiments/plan_v4/m0/M0-03r/）的結果為準。本檔保留作為紀錄。`
+   原本的 config/metrics 不要刪、不要移動。
+2. 新增 `experiments/plan_v4/m0/M0-03r_plan.json`：先複製 `M0-03_plan.json`，再改以下欄位，其他欄位一律不動。
+   - `"run_id": "M0-03r"`
+   - `"supersedes": "M0-03 (commit 25621c1)"`
+   - `"rerun_reason": "14 of 15 runs had best_epoch in 193-200 of 200 epochs and XNOR2/zscore early-stopped at 148 with patience 20, all with 148-800 parameter updates (not converged); only training budget changes, decision rules unchanged; the rerun winner is adopted regardless of which transform it is"`
+   - `hyperparameters` 改為 `epochs 3000`、`patience 150`、`micro_batch 1024`（其他超參數照舊）
+   - 新增 `"convergence_rule": "a run is converged only if it early-stopped (epochs_run < 3000), best_epoch >= 1, and best_val_mse_transformed is finite; any non-converged run -> stop and report, do not pick a winner"`
+3. tracker 的 M0-03 改為 `READY`（狀態圖例沒有 RERUN），Notes 寫「第一次未收斂（14 個 run 的 best_epoch 在 193–200/200），以 M0-03r 重跑；判定規則不變」。
+   `EXPERIMENT_PLAN.md` 中「Target 變換已鎖定為 `shifted_log`」那一行改為「Target 變換：M0-03 第一次未收斂，待 M0-03r 重跑後鎖定」。
+4. commit：`exp(plan-v4): lock M0-03r rerun plan (training budget only) before training`，然後 push。**push 完才可以開始 S10′。**
+
+### S10′. 重跑 15 個 run
+
+```powershell
+$types = "INV","BUF","XNOR2","AOI22","OAI22"
+foreach ($t in $types) { foreach ($tf in "zscore","signed_log","shifted_log") {
+  $log = "experiments/plan_v4/m0/logs/S10r_${t}_$tf.log"
+  cmd /c "python src/plan_v4_train.py --manifest experiments/plan_v4/manifests/E1_seed11_r50.json --seed 11 --types $t --target-transform $tf --hidden-dims 128 128 64 --lr 1e-3 --weight-decay 1e-5 --epochs 3000 --patience 150 --micro-batch 1024 --no-test --device cuda --out experiments/plan_v4/m0/M0-03r/$t/$tf > $log 2>&1"
+  if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 30; throw "M0-03r run failed: $t $tf" }
+}}
+```
+
+- 預估時間（依第一次 metrics.json 的 sec_per_epoch 換算）：INV/BUF/XNOR2 約 0.025–0.04 秒/epoch，每個 run 最多約 2.5 分鐘；
+  AOI22/OAI22 約 0.10–0.15 秒/epoch，每個 run 最多約 8 分鐘。15 個 run 最壞約 1–1.2 小時，early stop 會更快。
+- **收斂檢查（先做，再看誤差）**：讀出 15 份 `metrics.json` 的 `epochs_run`、`best_epoch`、`best_val_mse_transformed`。
+  每個 run 必須同時符合以下三項才算收斂：
+  1. `epochs_run < 3000`：有因 patience 150 提前停止。訓練器在連續 150 個 epoch 沒進步時就停止，
+     所以跑滿 3000 代表最後 150 個 epoch 內仍在進步，也就是還沒收斂。
+  2. `best_epoch >= 1`。
+  3. `best_val_mse_transformed` 是有限數，不是 NaN 或 inf。數值發散時 validation MSE 會變成 NaN，訓練會在第 150 個 epoch 停止，
+     這種情況不能當成收斂。
+  只要有任何一個 run 不符合，**不要選勝出者**：寫 `experiments/plan_v4/m0/FAILED_S10r.md`，附上 15 個 run 的這三個值。
+  只 commit `FAILED_S10r.md` 與 `experiments/plan_v4/m0/logs/S10r_*.log`，**不要** commit `M0-03r/` 資料夾，然後 push 並停止。
+- 全部收斂時，寫 `experiments/plan_v4/m0/M0-03r/summary.md`，格式與第一次的 summary 相同，另外加上：
+  1. 每個 run 的 `best_epoch`、`epochs_run`，以及收斂檢查結果。
+  2. 依 S9 三條規則逐條判定出的勝出者。
+  3. 只供參考的對照表：第一次與 M0-03r 各 transform 的 5-type 平均 val macro MAE。**這張表不影響判定。**
+- 鎖定：把 `EXPERIMENT_PLAN.md` 那一行改成「Target 變換已鎖定為 X（M0-03r，日期；第一次 M0-03 未收斂已作廢）」，附上數字。
+  tracker 的 M0-03 改為 `DONE`，Notes 更新為 M0-03r 的結果。
+- commit：`exp(plan-v4): M0-03r target transform rerun (validation only)`，然後 push。
+
+### S11′. 停止並回報
+
+**不要開始 M1。** 回報以下內容：
+
+1. 收斂檢查的結果（15 個 run 的 `best_epoch` / `epochs_run`）。
+2. 勝出的 transform 與逐條判定依據，以及和第一次相比結果是否改變。
+3. 5 個 type 的 val macro MAE，第一次和重跑各多少。
+4. 實際花費的時間。
