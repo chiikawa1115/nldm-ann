@@ -1,0 +1,1 @@
+[DONE] types=['BUF'] tf=shifted_log seed=11 epochs=200 best_epoch=200 train_micro_R2=0.994250 train_micro_MAE=3.2114 val_macro_MAE=3.7335 val_macro_P99RE=13.81% val_neg_MAE=None (n=0) sec/ep=0.0041 vram=29.14MiB total=25.15s

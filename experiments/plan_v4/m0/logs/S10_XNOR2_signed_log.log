@@ -1,0 +1,1 @@
+[DONE] types=['XNOR2'] tf=signed_log seed=11 epochs=200 best_epoch=200 train_micro_R2=0.993584 train_micro_MAE=3.0377 val_macro_MAE=5.2687 val_macro_P99RE=39.64% val_neg_MAE=13.796258969382352 (n=2) sec/ep=0.0041 vram=36.95MiB total=25.37s

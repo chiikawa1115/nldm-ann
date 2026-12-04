@@ -1,0 +1,1 @@
+[DONE] types=['AOI22'] tf=zscore seed=11 epochs=200 best_epoch=199 train_micro_R2=0.999138 train_micro_MAE=1.7140 val_macro_MAE=2.0277 val_macro_P99RE=31.69% val_neg_MAE=2.2763097565371666 (n=2) sec/ep=0.0207 vram=45.62MiB total=28.71s

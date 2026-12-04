@@ -1,0 +1,91 @@
+{
+  "train": {
+    "micro": {
+      "n": 4225,
+      "MAE": 3.0567746698039198,
+      "RMSE": 5.48028579226619,
+      "R2": 0.9947997147317056,
+      "max_abs_error": 71.58752495752594,
+      "n_rel": 4225,
+      "P50RE_pct": 2.8622941517507847,
+      "P90RE_pct": 7.793835751022721,
+      "P99RE_pct": 14.939081959988709,
+      "MAPE_pct": 3.6945995605592343,
+      "n_near_zero": 0,
+      "near_zero_fraction": 0.0,
+      "near_zero_MAE": NaN,
+      "near_zero_max_abs_error": NaN
+    },
+    "macro": {
+      "n_groups": 8,
+      "n_groups_without_rel": 0,
+      "MAE": 3.0726387144045653,
+      "RMSE": 5.069446638924907,
+      "R2": 0.9938352450784508,
+      "max_abs_error": 33.593396142947086,
+      "P50RE_pct": 3.154440777997983,
+      "P90RE_pct": 7.549617582824339,
+      "P99RE_pct": 12.555780001015972,
+      "MAPE_pct": 3.7124072248428543,
+      "near_zero_fraction": 0.0,
+      "near_zero_MAE": NaN,
+      "near_zero_max_abs_error": NaN
+    },
+    "negative": {
+      "n_negative": 0,
+      "negative_MAE": null
+    },
+    "shifted_log_clipped_rows": 0
+  },
+  "validation": {
+    "micro": {
+      "n": 575,
+      "MAE": 4.226315364590609,
+      "RMSE": 9.979212257767905,
+      "R2": 0.9772547798467499,
+      "max_abs_error": 84.22594480831089,
+      "n_rel": 575,
+      "P50RE_pct": 3.527556035729095,
+      "P90RE_pct": 10.195961598396844,
+      "P99RE_pct": 19.33806992056738,
+      "MAPE_pct": 4.673548618729229,
+      "n_near_zero": 0,
+      "near_zero_fraction": 0.0,
+      "near_zero_MAE": NaN,
+      "near_zero_max_abs_error": NaN
+    },
+    "macro": {
+      "n_groups": 8,
+      "n_groups_without_rel": 0,
+      "MAE": 3.575498307902069,
+      "RMSE": 6.037593533600861,
+      "R2": 0.9884405261433792,
+      "max_abs_error": 24.233027803668154,
+      "P50RE_pct": 3.6765708358986884,
+      "P90RE_pct": 9.01315925314572,
+      "P99RE_pct": 13.450734596338444,
+      "MAPE_pct": 4.400558739155063,
+      "near_zero_fraction": 0.0,
+      "near_zero_MAE": NaN,
+      "near_zero_max_abs_error": NaN
+    },
+    "negative": {
+      "n_negative": 0,
+      "negative_MAE": null
+    },
+    "shifted_log_clipped_rows": 0
+  },
+  "test": null,
+  "best_epoch": 200,
+  "best_val_mse_transformed": 0.007091790947657647,
+  "epochs_run": 200,
+  "train_seconds": 1.2885,
+  "sec_per_epoch": 0.006443,
+  "total_seconds": 25.8456,
+  "gpu_peak_vram_bytes": 30559232,
+  "gpu_peak_vram_mib": 29.14,
+  "n_train_rows": 4225,
+  "n_train_rows_before_cap": 4225,
+  "n_val_rows": 575,
+  "n_test_rows": 0
+}

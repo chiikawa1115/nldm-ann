@@ -1,0 +1,1 @@
+[DONE] types=['INV'] tf=shifted_log seed=11 epochs=200 best_epoch=199 train_micro_R2=0.979584 train_micro_MAE=4.5978 val_macro_MAE=6.6300 val_macro_P99RE=36.05% val_neg_MAE=3.925282826015877 (n=1) sec/ep=0.0043 vram=34.98MiB total=25.29s

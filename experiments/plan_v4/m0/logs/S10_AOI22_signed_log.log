@@ -1,0 +1,1 @@
+[DONE] types=['AOI22'] tf=signed_log seed=11 epochs=200 best_epoch=194 train_micro_R2=0.997865 train_micro_MAE=1.9078 val_macro_MAE=2.2914 val_macro_P99RE=12.56% val_neg_MAE=0.5166527633100481 (n=2) sec/ep=0.0226 vram=45.62MiB total=29.02s
