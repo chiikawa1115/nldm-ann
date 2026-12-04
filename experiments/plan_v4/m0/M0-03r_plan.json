@@ -1,0 +1,65 @@
+{
+  "run_id": "M0-03r",
+  "supersedes": "M0-03 (commit 25621c1)",
+  "rerun_reason": "14 of 15 runs had best_epoch in 193-200 of 200 epochs and XNOR2/zscore early-stopped at 148 with patience 20, all with 148-800 parameter updates (not converged); only training budget changes, decision rules unchanged; the rerun winner is adopted regardless of which transform it is",
+  "purpose": "Target transform pilot (validation only) to lock one transform for PLAN v4",
+  "created_at": "2026-12-04",
+  "manifest": "experiments/plan_v4/manifests/E1_seed11_r50.json",
+  "seed": 11,
+  "no_test": true,
+  "types": [
+    {
+      "family": "INVBUF",
+      "type": "INV",
+      "n_delay_tables": 264,
+      "reason": "Most delay tables in INVBUF among 17 types with >= 3 sizes"
+    },
+    {
+      "family": "INVBUF",
+      "type": "BUF",
+      "n_delay_tables": 240,
+      "reason": "Added as known hardest large-drive extrapolation type in INVBUF"
+    },
+    {
+      "family": "SIMPLE",
+      "type": "XNOR2",
+      "n_delay_tables": 300,
+      "reason": "Tied most delay tables in SIMPLE (300 with XOR2); chosen alphabetically"
+    },
+    {
+      "family": "AO",
+      "type": "AOI22",
+      "n_delay_tables": 1152,
+      "reason": "Most delay tables in AO among 17 types with >= 3 sizes"
+    },
+    {
+      "family": "OA",
+      "type": "OAI22",
+      "n_delay_tables": 1152,
+      "reason": "Most delay tables in OA among 17 types with >= 3 sizes"
+    }
+  ],
+  "target_transforms": [
+    "zscore",
+    "signed_log",
+    "shifted_log"
+  ],
+  "hyperparameters": {
+    "hidden_dims": [128, 128, 64],
+    "lr": 0.001,
+    "weight_decay": 1e-05,
+    "epochs": 3000,
+    "patience": 150,
+    "micro_batch": 1024,
+    "select_best": "val",
+    "device": "cuda"
+  },
+  "convergence_rule": "a run is converged only if it early-stopped (epochs_run < 3000), best_epoch >= 1, and best_val_mse_transformed is finite; any non-converged run -> stop and report, do not pick a winner",
+  "decision_rules": {
+    "primary": "Arithmetic mean of validation macro MAE (ps) across the 5 types; lowest wins.",
+    "tie_breaker_threshold_rel": 0.02,
+    "tie_breaker": "If (second_best - best) / best < 0.02, compare arithmetic mean of validation macro P99RE_pct (|y_true| >= 1 ps) across the 5 types; lowest wins.",
+    "negative_delay_guard_multiplier": 2.0,
+    "negative_delay_guard": "Pool validation negative-delay rows across the 5 types weighted by n_negative to compute negative MAE. If winner's pooled negative MAE > 2.0 * zscore's pooled negative MAE, move down the ranking to the next candidate; if none qualify, select zscore. Skip and note in summary if validation has 0 negative-delay rows."
+  }
+}

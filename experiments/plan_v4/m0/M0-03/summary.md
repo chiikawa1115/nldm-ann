@@ -1,3 +1,5 @@
+> **已被取代（2026-12-04）**：本次 15 個 run 中 14 個 best_epoch 在 193–200（另 1 個在 148 提前停止），訓練未收斂（epochs 200 × micro-batch 8192，每個 epoch 僅 1–4 次參數更新）。改以 M0-03r（experiments/plan_v4/m0/M0-03r/）的結果為準。本檔保留作為紀錄。
+
 # M0-03 Target Transform Pilot Summary（Validation Only）
 
 - **日期**：2026-12-04
