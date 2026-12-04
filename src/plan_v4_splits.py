@@ -140,7 +140,8 @@ def resolve_labels(df: pd.DataFrame, manifest: dict) -> np.ndarray:
 VALIDATION_TABLE_FRACTION = 0.10
 VALIDATION_RULE = {
     "E1": "10% of tables (hash of table key ^ seed); their train points become validation",
-    "E2": "leave one of the three training VTs out, rotated by seed index",
+    "E2": "one training VT other than the reference VT (whose pin cap is the input feature) "
+          "is validation, rotated by seed index",
     "E3": "10% of training tables (whole tables); leave-one-size-out validation would leave "
           "3-size types with a single training size",
     "E4": "10% of training tables (whole tables)",
@@ -148,8 +149,10 @@ VALIDATION_RULE = {
 
 
 def validation_vt(manifest: dict, seed: int) -> str:
-    """E2: one training VT acts as the 'unseen VT' for early stopping / tuning."""
-    train_vts = [v for v in VT_ORDER if v != manifest["heldout_vt"]]
+    """E2: one training VT acts as the 'unseen VT' for early stopping / tuning.
+    The reference VT is never picked: its rows' pin cap input equals their own pin cap,
+    which would make validation easier than the held-out VT (agy review 2026-12-04)."""
+    train_vts = [v for v in VT_ORDER if v not in (manifest["heldout_vt"], manifest["reference_vt"])]
     return train_vts[SEEDS.index(seed) % len(train_vts)]
 
 

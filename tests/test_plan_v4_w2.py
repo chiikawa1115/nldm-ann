@@ -165,10 +165,11 @@ def test_validation_is_group_level_and_never_touches_test():
             assert (split == "train").any() and "validation_rule" in manifest
 
 
-def test_e2_validation_vt_rotates_and_excludes_heldout():
+def test_e2_validation_vt_rotates_and_excludes_heldout_and_reference():
     for manifest in e2_manifests("x"):
         picked = {validation_vt(manifest, seed) for seed in SEEDS}
-        assert manifest["heldout_vt"] not in picked and len(picked) == 3
+        assert manifest["heldout_vt"] not in picked and manifest["reference_vt"] not in picked
+        assert len(picked) == 2
 
 
 def test_validation_check_catches_point_level_and_test_leaks():
