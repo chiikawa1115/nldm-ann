@@ -7,19 +7,19 @@
 
 | 順序 | 狀態 | 論文 | 讀的重點 | PDF 路徑 |
 |---|---|---|---|---|
-| 1 | [ ] | LIBMixer（Lee, Jang, Lee, Kang, ASP-DAC 2025） | 重讀 §4.1.3 Ridge／Ridge+ 定義（決定 M1-05） | `C:\Users\ruru8\Downloads\LIBMixer_2025.pdf`；投影片 `docs/literature/pdf/2025_Lee_LIBMixer_ASPDAC_slides.pdf` |
-| 2 | [ ] | Deep-learning cell-delay modeling for STA（Raslan & Ismail, *Ain Shams Eng. J.* 14 (2023) 101828） | 直接在 (slew, load) 上取代 LUT；如何和 LUT 比、如何報誤差 | `C:\Users\ruru8\Downloads\deep_learning_in_timing_model.pdf` |
+| 1 | [ ] | LIBMixer（Lee, Jang, Lee, Kang, ASP-DAC 2025） | 重讀 §4.1.3 Ridge／Ridge+ 定義（決定 M1-05） | `docs/literature/pdf/2025_Lee_LIBMixer_ASPDAC.pdf`；投影片 `docs/literature/pdf/2025_Lee_LIBMixer_ASPDAC_slides.pdf` |
+| 2 | [ ] | Deep-learning cell-delay modeling for STA（Raslan & Ismail, *Ain Shams Eng. J.* 14 (2023) 101828） | 直接在 (slew, load) 上取代 LUT；如何和 LUT 比、如何報誤差 | `docs/literature/pdf/2023_Raslan_DLCellDelaySTA.pdf` |
 | 3 | [ ] | Cell library characterization using ML for DTCO（Klemme et al., ICCAD 2020） | ML library characterization 代表作；PRR 基準出處 | `docs/literature/pdf/2020_Klemme_CellLibCharML_DTCO.pdf` |
-| 4 | [ ] | Knowledge transferring framework for cell library characterization（Tang et al., *Microelectronics J.* 156 (2025) 106542） | 跨 arc 遷移（PRED）；Ridge+ 選高次 PRR 或 PRR+PRED | `C:\Users\ruru8\Desktop\Knowledge transferring framework for cell library characterization.pdf` |
+| 4 | [ ] | Knowledge transferring framework for cell library characterization（Tang et al., *Microelectronics J.* 156 (2025) 106542） | 跨 arc 遷移（PRED）；Ridge+ 選高次 PRR 或 PRR+PRED | `docs/literature/pdf/2025_Tang_KnowledgeTransferLibChar.pdf` |
 | 5 | [ ] | ML for on-the-fly reliability-aware cell library characterization（Klemme & Amrouch, TCAS-I 68 (2021)） | 未見條件如何處理 | `docs/literature/pdf/2021_Klemme_MLReliabilityAwareCellLib.pdf` |
 | 6 | [ ] | Aadam（Ebrahimipour et al., ICCAD 2020） | FFNN 當 cell delay model 的前例；對照 ANN 架構 | `docs/literature/pdf/2020_Ebrahimipour_Aadam.pdf` |
 | 7 | [ ] | GNN cell library characterization（Ma et al., arXiv 2023） | 電晶體級建圖、泛化到未見 cell；對照 E3 | `docs/literature/pdf/2023_Ma_GNN_CellLibCharacterization_arXiv.pdf` |
 | 8 | [ ] | CCS characterization based on GPR and active learning（Bai et al., MLCAD 2024） | GP 的不確定性；對照 M3 亮點 B | `docs/literature/pdf/2024_Bai_MLCAD2024_10740261.pdf` |
 
 備註：
-- 第 1、2、4 篇的 PDF 不在 repo 內（在筆電 Downloads／Desktop），另一台電腦需自行下載。
+- 所有 PDF 都放在筆電的 `docs/literature/pdf/`，但該資料夾被 `.gitignore` 排除（版權），不會上 GitHub；另一台電腦需自行下載。
 - Klemme & Amrouch 2022（TCAS-I 69, "Efficient learning strategies…"，Tang 2025 的 PRR 出處之一）尚未下載；若能從學校取得，排在第 5 篇之後。
-- ASAP7 原始論文（Clark et al., *Microelectronics J.* 53 (2016)）在 `C:\Users\ruru8\Desktop\ASAP7_ A 7-nm finFET predictive process design kit.pdf`，只需讀第 6 節（四種 VT 的物理差異）。
+- ASAP7 原始論文（Clark et al., *Microelectronics J.* 53 (2016)）在 `docs/literature/pdf/2016_Clark_ASAP7.pdf`，只需讀第 6 節（四種 VT 的物理差異）。
 
 ## 待讀完後決定的事
 

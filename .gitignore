@@ -117,3 +117,6 @@ htmlcov/
 # 第三方論文 PDF（版權屬原作者，只保留 papers/README.md 的 DOI）
 # ========================================
 papers/*.pdf
+
+# 文獻 PDF（版權屬原作者，僅供個人研究）
+docs/literature/pdf/
