@@ -16,12 +16,10 @@
 | subagent 必改 3 | smoke 只跑小 type，無法估時間與記憶體 | smoke 加入 AO333；`[done]` 行印出 `peak_rss`（psutil）；手冊要求回報桌機 RAM、超過 70% 停止、量完時間先回報再繼續 | 手冊 M1-S0、M1-S1、`peak_memory_gb` |
 | subagent 建議 | 手冊「約 6 萬張表」錯誤；E2 seed 共用需揭露 | 改為 122,020 張；第 1 節加註論文揭露與以 fold/cell 為配對單位 | 手冊 |
 
-## 未修正、待使用者決定
+## 使用者決定（2026-12-05）
 
-1. **E3 Size Ratio 的定義**（subagent 必改 1）。已用筆電 `asap7_invbuf.parquet` 查證 ASAP7 的 load 軸隨 drive 等比例放大，
-   計畫 Block 2「同一 (slew, load) 格點擬合 a + b/size」在 ASAP7 不成立。候選：格點序號對應、或 log 軸內插到 held-out 的實際 load。
-   決定前手冊維持「不可執行」。
-2. **全域或 per-family 的 LightGBM 附報**（subagent 建議，回應 Anti-claim A1）。屬於研究設計，待決定。
+1. **E3 Size Ratio 改用格點序號對應**（subagent 必改 1）。已用筆電 `asap7_invbuf.parquet` 查證 ASAP7 的 load 軸隨 drive 等比例放大，計畫 Block 2 原文在 ASAP7 不成立。`size_scaling_predict` 以 (arc, VT, corner, slew 第 i 格, load 第 j 格) 對應；新測試以 load 軸隨 size 放大的合成資料驗證端點與中間 size 都能 100% 對應且精確。計畫與 tracker 已同步修訂。
+2. **全域 LightGBM 附報先不加**（subagent 建議）。若口試被問 Anti-claim A1，再以單一 seed 補跑。
 
 ## 記錄給 M2
 

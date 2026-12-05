@@ -22,9 +22,10 @@ MATCH_DECIMALS = 9
 # the axis being matched across, so it is not part of the key.
 POINT_KEY = ["cell_base", "corner", "output_pin", "related_pin", "timing_sense", "timing_type",
              "when", "table_type", "slew", "load"]
-# E3 size scaling: the same point across sizes of one type (cell_base replaced by size).
+# E3 size scaling: the same grid position across sizes of one type (cell_base replaced by size;
+# slew/load replaced by their index within the table, see size_scaling_predict).
 SIZE_KEY = ["vt_class", "corner", "output_pin", "related_pin", "timing_sense", "timing_type",
-            "when", "table_type", "slew", "load"]
+            "when", "table_type", "slew_idx", "load_idx"]
 LOG_CLIP = float(np.log1p(1e5))  # |prediction| <= 100 ns after inverse signed_log
 
 
@@ -284,12 +285,19 @@ def predict_vt_ratio(index: pd.DataFrame, rows: np.ndarray, y_ref: np.ndarray,
 
 def size_scaling_predict(index: pd.DataFrame, y: np.ndarray, train_rows: np.ndarray,
                          test_rows: np.ndarray, heldout_size: float) -> np.ndarray:
-    """E3: per point key (SIZE_KEY), least-squares delay = a + b / size over the type's
-    training sizes, evaluated at the held-out size. NaN where the point has < 2 distinct
-    training sizes."""
-    tr = index.iloc[train_rows]
-    frame = pd.DataFrame({"key": key_hash(tr, SIZE_KEY),
-                          "x": 1.0 / tr["size"].to_numpy(dtype=np.float64), "y": y[train_rows]})
+    """E3: per grid position (SIZE_KEY: arc, VT, corner, slew index i, load index j), least-squares
+    delay = a + b / size over the type's training sizes, evaluated at the held-out size. NaN where
+    the position has < 2 distinct training sizes.
+
+    Points are matched by grid index, not by value (locked 2026-12-05): ASAP7 scales the load
+    axis with drive strength (INVx1 0.72-46 fF, INVx13 11.5-737 fF), so cell j of every size is
+    the same relative load (load / drive) and no load extrapolation is needed."""
+    both = np.concatenate([train_rows, test_rows])
+    pos = grid_positions(index.iloc[both])
+    keyed = pos.iloc[:len(train_rows)], pos.iloc[len(train_rows):]
+    frame = pd.DataFrame({"key": key_hash(keyed[0], SIZE_KEY),
+                          "x": 1.0 / index.iloc[train_rows]["size"].to_numpy(dtype=np.float64),
+                          "y": y[train_rows]})
     frame["xx"], frame["xy"] = frame["x"] ** 2, frame["x"] * frame["y"]
     agg = frame.groupby("key").agg(n=("x", "size"), sx=("x", "sum"), sy=("y", "sum"),
                                    sxx=("xx", "sum"), sxy=("xy", "sum"))
@@ -298,7 +306,17 @@ def size_scaling_predict(index: pd.DataFrame, y: np.ndarray, train_rows: np.ndar
     b = (agg["sxy"] - agg["sx"] * agg["sy"] / agg["n"]) / var
     a = (agg["sy"] - b * agg["sx"]) / agg["n"]
     pred = (a + b / heldout_size).where(ok)
-    return pd.Series(key_hash(index.iloc[test_rows], SIZE_KEY)).map(pred).to_numpy(dtype=np.float64)
+    return pd.Series(key_hash(keyed[1], SIZE_KEY)).map(pred).to_numpy(dtype=np.float64)
+
+
+def grid_positions(rows: pd.DataFrame) -> pd.DataFrame:
+    """Key columns with slew/load replaced by their 0-based index within each table."""
+    out = rows[[c for c in SIZE_KEY if c not in ("slew_idx", "load_idx")]].copy()
+    tables = pd.factorize(pd.MultiIndex.from_frame(rows[TABLE_KEY]))[0]
+    for col, name in (("slew", "slew_idx"), ("load", "load_idx")):
+        values = np.round(rows[col].to_numpy(dtype=np.float64), MATCH_DECIMALS)
+        out[name] = pd.Series(values).groupby(tables).rank(method="dense").to_numpy() - 1
+    return out.reset_index(drop=True)
 
 
 def _unique_map(keys: np.ndarray, values: np.ndarray, what: str) -> pd.Series:

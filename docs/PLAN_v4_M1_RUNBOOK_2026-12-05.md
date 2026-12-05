@@ -1,6 +1,6 @@
 # PLAN v4 M1 桌機執行手冊（2026-12-05）
 
-> **狀態：agy 與 Claude subagent 兩份審查的必改項已修正（見 `docs/review/M1_REVIEW_FIXES_2026-12-05.md`）。但 E3 Size Ratio 的定義（第 1 節最後一列）仍待決定，決定並 commit 之前，不要執行任何步驟。**
+> **狀態：可執行（2026-12-05）。** agy 與 Claude subagent 兩份審查的必改項已修正（`docs/review/M1_REVIEW_FIXES_2026-12-05.md`）；E3 Size Ratio 已鎖定為格點序號對應。
 
 給 GTX 1070 桌機（`DESKTOP-0P2BF8K`）上的執行者（人或 AI agent）閱讀。**由上往下照順序做，一次只做一個步驟。**
 每個步驟都有「通過條件」；沒通過就照「失敗時」處理並**停下來回報**，不要跳到下一步。
@@ -41,7 +41,7 @@
 | E2 refit | Ridge：用選定 alpha 在 train + validation（3 個 VT）重新標準化並重解；LightGBM：用選定組態與 `best_iteration` 在 3 個 VT 上重訓 | 計畫 E2 refit 規則 |
 | E2 的 seeds | E2 的 split 只透過 validation VT 依賴 seed（seeds 11/37/71 一組、23/53 一組）；Ridge 與 LightGBM 都是確定性的，相同 split 只算一次，5 個 seed 都寫入結果並標記 `reused_from_seed` | 省一半以上時間；結果與重算相同。**論文須揭露**：E2 每個 fold 只有 2 個不同結果；ANN 對基準的 E2 推論以 fold／cell 為配對單位，不以 seed 為單位 |
 | **M1-04 VT Ratio** | 照 `E2_calibration_cells.json`；校準 cell 對應率必須 = 100%、組數必須 24（single_inv 為 6），否則中止。3 組敏感度只在 `common_ratio_sensitivity` 評分 | Block 2 |
-| **M1-04 Size Ratio（待決定）** | 原規格：每個點（VT、corner、arc、slew、load 相同）在同 type 的訓練 sizes 上擬合 delay = a + b/size。**審查查證 ASAP7 的 load 軸隨 drive 等比例放大**（INVx1 0.72–46 fF、INVx13 11.5–737 fF），以數值對應時端點 fold 對應率只有 0.71–0.86。候選：(a) 以格點序號 (i, j) 對應；(b) 每個訓練 size 先在 log 軸內插到 held-out cell 的實際 (slew, load) 再擬合。由使用者與指導教授決定後改寫本列與程式 | 計畫 Block 2 `k_size` 規則假設各 size 同一組格點，ASAP7 不成立 |
+| **M1-04 Size Ratio** | 每個**格點位置**（VT、corner、arc 相同，slew 第 i 格、load 第 j 格）在同 type 的訓練 sizes 上以最小平方擬合 delay = a + b/size，代入 held-out size；該位置只有 1 個訓練 size 時不預測（列入 `size_matched` 以外） | 2026-12-05 使用者鎖定。ASAP7 的 load 軸隨 drive 等比例放大（INVx1 0.72–46 fF、INVx13 11.5–737 fF），以數值對應時端點 fold 只有 71–86% 的點對得上；同一格代表相同的相對負載（load / drive），不需外插 load。計畫 Block 2 原文「同一 (slew, load) 格點」在 ASAP7 不成立，已同步修訂 |
 | 預測值上限 | `signed_log` 反轉前把 \|u\| 截在 log1p(1e5)（100 ns），截斷數記入結果 | 避免 inf 讓指標失效；截斷數 > 0 要在回報中列出 |
 
 ## 2. 步驟
@@ -100,7 +100,7 @@ Get-Content experiments/plan_v4/m1/logs/S3_ratio.log -Tail 12
   - `calibration match rate` 或 `k_vt groups` 錯誤：校準 cell 的資料與規格不符，不要換 cell，依規則 5 回報。
   - `missing predictions in required scope size_matched`：不應發生，回報。
 - 另外檢查（寫進回報，不影響通過）：`experiments/plan_v4/m1/size_ratio/E3.jsonl` 中每個 fold 的 `size_match_rate`。
-  （定義決定後會改寫這一段的檢查條件。）
+  正常應全為 1.0（同 type 各 size 的 arc 相同）。若有 fold 低於 0.95，代表某些 size 缺 arc，**停下來回報**，列出該 fold 與缺少的 arc。
 
 ### M1-S4. M1-02 Ridge-log（E1、E2、E3）
 

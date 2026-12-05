@@ -92,14 +92,20 @@ def test_ridge_quad_design_columns() -> None:
     assert design[0, names.index("vt_ordinal*log_slew*log_load")] == 3.0 * 1.0 * 2.0
 
 
-def test_size_scaling_exact_for_inverse_size_law() -> None:
+def test_size_scaling_matches_grid_index_when_load_axis_scales_with_size() -> None:
+    """ASAP7 load axes grow with drive (INVx1 0.72-46 fF, INVx13 11.5-737 fF); positions are
+    matched by grid index, so every point is predicted and the a + b/size law is exact."""
     index, _ = synthetic_index()
     sub = index[(index["topology_type"] == "INV")].reset_index(drop=True)
-    y = 2.0 + 6.0 / sub["size"].to_numpy() + 0.01 * sub["slew"].to_numpy()
-    train = np.flatnonzero(sub["size"] != 2.0)
-    test = np.flatnonzero(sub["size"] == 2.0)
-    pred = bl.size_scaling_predict(sub, y, train, test, 2.0)
-    assert np.allclose(pred, y[test])
+    j = np.searchsorted(LOADS, sub["load"].to_numpy())  # grid index before scaling
+    sub["load"] = sub["load"] * sub["size"]  # load axis proportional to drive, as in ASAP7
+    y = 2.0 + 6.0 / sub["size"].to_numpy() + 0.01 * sub["slew"].to_numpy() + 0.3 * j
+    for held in (1.0, 2.0, 3.0):  # extrapolation, interpolation, extrapolation
+        train = np.flatnonzero(sub["size"] != held)
+        test = np.flatnonzero(sub["size"] == held)
+        pred = bl.size_scaling_predict(sub, y, train, test, held)
+        assert np.isfinite(pred).all() and np.allclose(pred, y[test])
+    assert sub.groupby("size")["load"].max().nunique() == 3  # value matching would fail here
 
 
 def test_kvt_and_ratio_prediction() -> None:

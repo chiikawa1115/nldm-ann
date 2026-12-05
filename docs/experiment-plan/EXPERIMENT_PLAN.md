@@ -155,7 +155,7 @@
       - **計算**：以完整格點鍵（`cell_base`、`corner`、`output_pin`、`related_pin`、`timing_sense`、`timing_type`、`when`、`table_type`、`slew`、`load`，浮點取 9 位小數）把校準 cell 在 held-out VT 與該 fold `reference_vt` 的格點一一對應；依 family × rise/fall × corner 分 24 組，只用 `delay_ref ≥ 1 ps` 的格點（不對 `delay_heldout` 篩選），取 `delay_heldout / delay_ref` 的中位數為 `k_vt`，預測為 `k_vt × delay_ref`。對應率要在程式中斷言。
       - **評分排除**：這 4 顆只在 E2 的跨方法 test 評分中排除（所有方法一致，163 cells）；訓練與 validation partition 不變；E1、E3 與 Blocks 3–5 一律使用全部 167 cells。不使用校準資料的方法另報 167 cells 的結果。
       - **敏感度分析（只附報，不得取代主結果）**：(1) 每個 family 2 顆（加入 `BUFx2`、`NOR2xp33`、`AO21x1`、`OA21x2`）；(2) x1 drive 4 顆（`INVx1`、`NAND2x1`、`AOI21x1`、`OAI21x1`）；(3) 只用 `INVxp33` 套用到所有 family。比較不同校準組時，評分範圍取「排除所有候選校準 cell 後」的共同 cells。另附 24 組 `k_vt` 數值表。
-    - `k_size`（E3）：只用同 type 的**訓練 sizes**，對每個 (slew, load) 格點擬合 delay ≈ a + b / size，再內插／外推到 held-out size；不使用 held-out size 的任何值。
+    - `k_size`（E3）：只用同 type 的**訓練 sizes**，對每個格點位置（slew 第 i 格、load 第 j 格，arc／VT／corner 相同）擬合 delay ≈ a + b / size，再內插／外推到 held-out size；不使用 held-out size 的任何值。（2026-12-05 修訂：ASAP7 的 load 軸隨 drive 等比例放大，各 size 的數值 load 不同，原文「同一 (slew, load) 格點」無法對應；同一格位置代表相同的相對負載 load/drive。）
   - **E2 資訊分級（2026-12-05 鎖定，Table 2 分欄呈現）**：(1) 無 reference：`L1/L2 MLP`、`Ridge-log`、`LightGBM`，沒有任何 held-out VT 資料，只用 reference VT 的 pin cap；(2) 有 reference、零樣本：`Ridge+`，使用目標 cell 在 reference VT 的 delay 表，不使用校準 cell 的 held-out 資料；(3) 有 reference 加校準：`VT Ratio Scaling`，額外使用 4 顆校準 cell 的 held-out VT 資料。表中須註明：在 SLVT/SRAM fold，(1)(2) 是 VT 軸外插，(3) 因已看過該 VT 的校準 cell，實際上是同 VT 內跨 cell 遷移。
   - **reference 對應不到的列（2026-12-05 鎖定）**：`E2_RVT` 的 test 比其他 fold 多 1,372 列（28 張表：`HAxp5`、`XOR2`、`XNOR2` 在 RVT 有、在 reference VT = LVT 沒有的 arc）。不補值。「有完整對應」沿用上方 `k_vt` 的 10 欄格點鍵（浮點 9 位小數）。E2 主表一律為「163 cells（排除校準 cell）× reference 有對應的列」，所有方法相同；附報：無 reference 的方法另報「167 cells × 全部列」，`Ridge+` 另報「167 cells × reference 有對應的列」。每個 fold 的對應率寫入輸出。
   - 內部消融（E2）：`VT ordinal` vs `VT one-hot`（負對照）；`reference pin cap` vs `no pin cap`。
@@ -316,6 +316,7 @@
 | E2 內插 fold 部分 seed 的 validation VT 是端點 VT，訓練集只剩同側 2 個 VT | E2 一律 refit：用 validation VT 選訓練長度與超參數（MLP `best_epoch`、LightGBM `best_iteration`、Ridge `alpha`）後，以 3 個訓練 VT 重訓再評 test | 共用規範、Block 2 |
 | 8 個只有 24 張表的 types 在部分 seed 沒有 validation table（以已知 23 張驗算：BUFx4f、HB1、HB3、HB4 有 seed 為 0 張） | per-type 或 per-family 訓練時，該 type 的 validation 保底 1 張 | 共用規範 |
 | `Ridge-log`、`Ridge+` 遇到 4,280 列負 delay 無法取 log | 固定用 `signed_log`；跳過變異為 0 的欄位 | 共用規範 |
+| `k_size` 假設各 size 同一組 (slew, load) 格點；M1 審查查證 ASAP7 的 load 軸隨 drive 等比例放大（INVx1 0.72–46 fF、INVx13 11.5–737 fF） | 改以格點序號 (i, j) 對應，同一格代表相同的 load/drive | Block 2、`src/plan_v4_baselines.py::size_scaling_predict` |
 | `k_vt` 校準規則「drive 最小」會選到罕見 cell，且 OA 並列未定義 | 改為每個 family 最基本閘的最小 size（4 顆），完整格點鍵對應，只用 delay_ref ≥ 1 ps；3 組敏感度只附報 | Block 2、`experiments/plan_v4/E2_calibration_cells.json` |
 | E2 各方法的資訊量只分「有／無 reference」兩層 | 分三層（無 reference；有 reference 零樣本；有 reference 加校準）並在 Table 2 分欄 | Block 2 |
 | `E2_RVT` 多 1,372 列在 reference VT（LVT）沒有對應 arc | 不補值；E2 主比較只用 reference 有對應的列，無 reference 的方法另報全部列 | Block 2 |
