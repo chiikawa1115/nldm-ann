@@ -16,7 +16,9 @@ go to data/cache/plan_v4/m1_preds/ (git-ignored) for later paired comparisons.
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -168,19 +170,53 @@ def _plain(value):
     raise TypeError(f"not JSON serializable: {type(value)}")
 
 
+def read_jsonl(path: Path, repair: bool = False) -> list[dict]:
+    """Records of a results file. A torn last line (interrupted write) is dropped, and with
+    `repair` cut from the file; a bad line anywhere else is an error."""
+    if not path.exists():
+        return []
+    raw = path.read_bytes()
+    lines = raw.split(b"\n")
+    records = []
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            if any(rest.strip() for rest in lines[i + 1:]):
+                raise SystemExit(f"{path}: corrupt line {i + 1} is not the last line")
+            print(f"[warn] {path}: dropping torn last line (interrupted write)", flush=True)
+            if repair:
+                path.write_bytes(b"\n".join(lines[:i]) + (b"\n" if i else b""))
+            break
+    return records
+
+
+def _atomic_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
 class Recorder:
+    """Write order per run: predictions (.npz) and per-cell table (.csv), each atomically, then
+    one appended .jsonl line. The .jsonl line is the commit point: a run counts as done only
+    when its line exists, and the side files of an unfinished run are overwritten on re-run."""
+
     def __init__(self, out_root: Path, method: str, experiment: str, pred_root: Path):
         self.dir = out_root / method
         self.dir.mkdir(parents=True, exist_ok=True)
         self.jsonl = self.dir / f"{experiment}.jsonl"
-        self.cells_csv = self.dir / f"{experiment}_per_cell.csv"
         self.pred_dir = pred_root / method
+        self.cell_dir = pred_root / method / "per_cell"
         self.method = method
         self.done = set()
-        if self.jsonl.exists():
-            for line in self.jsonl.read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    self.done.add(json.loads(line)["run_id"])
+        for r in read_jsonl(self.jsonl, repair=True):
+            if r["run_id"] in self.done:
+                raise SystemExit(f"{self.jsonl}: duplicate run_id {r['run_id']}")
+            self.done.add(r["run_id"])
 
     def record(self, run_id: str, manifest_name: str, manifest: dict, seed, rows: np.ndarray,
                pred: np.ndarray, scopes: dict[str, np.ndarray], cache: Cache, info: dict,
@@ -211,15 +247,18 @@ class Recorder:
             per_cell.insert(0, "scope", scope)
             per_cell.insert(0, "run_id", run_id)
             cell_frames.append(per_cell)
-        self.pred_dir.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(self.pred_dir / f"{run_id}.npz", rows=rows.astype(np.int64),
-                            pred=pred.astype(np.float64))
+        buffer = io.BytesIO()
+        np.savez_compressed(buffer, rows=rows.astype(np.int64), pred=pred.astype(np.float64))
+        _atomic_bytes(self.pred_dir / f"{run_id}.npz", buffer.getvalue())
         if cell_frames:
             frame = pd.concat(cell_frames, ignore_index=True)
-            frame.to_csv(self.cells_csv, mode="a", header=not self.cells_csv.exists(),
-                         index=False, lineterminator="\n")
-        with self.jsonl.open("a", encoding="utf-8", newline="\n") as stream:
-            stream.write(json.dumps(result, sort_keys=True, default=_plain) + "\n")
+            _atomic_bytes(self.cell_dir / f"{run_id}.csv",
+                          frame.to_csv(index=False, lineterminator="\n").encode("utf-8"))
+        line = (json.dumps(result, sort_keys=True, default=_plain) + "\n").encode("utf-8")
+        with self.jsonl.open("ab") as stream:
+            stream.write(line)
+            stream.flush()
+            os.fsync(stream.fileno())
         self.done.add(run_id)
         first = next((s for s in scopes if result["scopes"].get(s)), None)
         if first:
@@ -346,7 +385,8 @@ def ridge_fit_type(cache: Cache, names: list[str], part: dict, refit: bool, seed
         pred, clipped = inverse_signed_log(fit.predict(design["test"], alpha))
         out[method] = pred
         detail[method] = {"alpha": alpha, "val_macro_MAE": float(min(scores)),
-                          "n_columns": int(fit.keep.sum()), "clipped": clipped,
+                          "n_columns": int(fit.keep.sum()), "null_dims": fit.null_dims,
+                          "clipped": clipped,
                           "refit_train_plus_validation": refit,
                           "n_train": int(part["train"].size), "n_val": int(part["validation"].size)}
     return out, detail
@@ -368,8 +408,10 @@ def lgbm_fit_type(cache: Cache, names: list[str], part: dict, refit: bool, seed:
     trials = []
     for kind, leaves in LGBM_CONFIGS:
         p = {**params, "num_leaves": leaves}
-        train = lgb.Dataset(x["train"], lgbm_target(y["train"], kind), free_raw_data=False)
-        valid = lgb.Dataset(x["validation"], lgbm_target(y["validation"], kind), reference=train)
+        train = lgb.Dataset(x["train"], lgbm_target(y["train"], kind), free_raw_data=False,
+                            params=p)
+        valid = lgb.Dataset(x["validation"], lgbm_target(y["validation"], kind), reference=train,
+                            params=p)
         booster = lgb.train(p, train, num_boost_round=LGBM_MAX_ROUNDS, valid_sets=[valid],
                             callbacks=[lgb.early_stopping(LGBM_EARLY_STOP, verbose=False)])
         pred, _ = lgbm_inverse(booster.predict(x["validation"],
@@ -383,7 +425,8 @@ def lgbm_fit_type(cache: Cache, names: list[str], part: dict, refit: bool, seed:
     if refit:
         p = {**params, "num_leaves": leaves}
         data = lgb.Dataset(np.vstack([x["train"], x["validation"]]),
-                           lgbm_target(np.concatenate([y["train"], y["validation"]]), kind))
+                           lgbm_target(np.concatenate([y["train"], y["validation"]]), kind),
+                           params=p)
         booster = lgb.train(p, data, num_boost_round=booster.best_iteration)
         pred, clipped = lgbm_inverse(booster.predict(x["test"]), kind)
     else:
@@ -432,6 +475,9 @@ def cmd_ratio(args, cache: Cache, scopes: Scopes) -> None:
             pred = np.full(rows.size, np.nan)
             pred[matched] = predict_vt_ratio(cache.index, rows[matched], y_ref[matched],
                                              table, groups)
+            # The calibration cells' own held-out VT data set k_vt: never keep their predictions,
+            # not even in the saved .npz used for later paired comparisons.
+            pred[np.isin(cache.cells[rows], cells)] = np.nan
             # never the 'all' scope: it contains the calibration cells whose held-out VT data
             # estimated k_vt (EXPERIMENT_PLAN Block 2 評分排除)
             use = {k: masks[k] for k in (("primary", "common_ratio_sensitivity")
@@ -463,25 +509,25 @@ def cmd_ratio(args, cache: Cache, scopes: Scopes) -> None:
 SUMMARY_METRICS = ("MAE", "RMSE", "P90RE_pct", "P99RE_pct", "R2")
 
 
-def _rows_for_summary(out_root: Path) -> pd.DataFrame:
-    records = []
-    for path in sorted(out_root.glob("*/E*.jsonl")):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
+def all_records(out_root: Path) -> list[dict]:
+    return [r for path in sorted(out_root.glob("*/E*.jsonl")) for r in read_jsonl(path)]
+
+
+def _rows_for_summary(records: list[dict]) -> pd.DataFrame:
+    rows = []
+    for r in records:
+        for scope, m in r["scopes"].items():
+            if m is None:
                 continue
-            r = json.loads(line)
-            for scope, m in r["scopes"].items():
-                if m is None:
-                    continue
-                row = {"method": r["method"], "experiment": r["experiment"], "scope": scope,
-                       "run_id": r["run_id"], "seed": r["seed"], "regime": r.get("regime"),
-                       "fold": r.get("heldout_vt") or r.get("heldout_cell_base") or r["manifest"],
-                       "n": m["micro"]["n"], "n_cells": m["macro"]["n_groups"]}
-                for k in SUMMARY_METRICS:
-                    row[f"macro_{k}"] = m["macro"][k]
-                    row[f"micro_{k}"] = m["micro"][k]
-                records.append(row)
-    return pd.DataFrame(records)
+            row = {"method": r["method"], "experiment": r["experiment"], "scope": scope,
+                   "run_id": r["run_id"], "seed": r["seed"], "regime": r.get("regime"),
+                   "fold": r.get("heldout_vt") or r.get("heldout_cell_base") or r["manifest"],
+                   "n": m["micro"]["n"], "n_cells": m["macro"]["n_groups"]}
+            for k in SUMMARY_METRICS:
+                row[f"macro_{k}"] = m["macro"][k]
+                row[f"micro_{k}"] = m["micro"][k]
+            rows.append(row)
+    return pd.DataFrame(rows)
 
 
 def summarize(frame: pd.DataFrame) -> pd.DataFrame:
@@ -512,50 +558,141 @@ def expected_runs() -> dict[tuple[str, str], int]:
         out[(m, "E1")] = n["E1"]
         out[(m, "E2")] = n["E2"] * len(SEEDS)
         out[(m, "E3")] = n["E3"] * len(SEEDS)
-    for m in ("vt_ratio", "vt_ratio_sens_two_per_family", "vt_ratio_sens_x1_drive",
-              "vt_ratio_sens_single_inv"):
+    for m in RATIO_VARIANTS:
         out[(m, "E2")] = n["E2"]
     out[("size_ratio", "E3")] = n["E3"]
     return out
 
 
-def cmd_summary(args, cache: Cache | None) -> None:
-    frame = _rows_for_summary(args.out_root)
-    if frame.empty:
-        raise SystemExit("no M1 results found")
-    problems = []
-    runs = frame.drop_duplicates(["method", "experiment", "run_id"])
-    found = runs.groupby(["method", "experiment"]).size().to_dict()
+RATIO_VARIANTS = ("vt_ratio", "vt_ratio_sens_two_per_family", "vt_ratio_sens_x1_drive",
+                  "vt_ratio_sens_single_inv")
+
+
+def required_scopes(method: str, experiment: str) -> tuple[str, ...]:
+    """Scopes that must be present and fully predicted for every run of a method."""
+    if experiment == "E1":
+        return ("all", "l0_tables")
+    if experiment == "E2":
+        if method == "vt_ratio":
+            return ("primary", "common_ratio_sensitivity")
+        if method in RATIO_VARIANTS:
+            return ("common_ratio_sensitivity",)
+        return ("primary", "all", "common_ratio_sensitivity")
+    if method == "size_ratio":
+        return ("size_matched",)
+    return ("all", "size_matched")
+
+
+def _calibration_cells(method: str) -> list[str]:
+    cal = json.loads(CALIBRATION.read_text(encoding="utf-8"))
+    sens = cal["sensitivity"]
+    return {"vt_ratio": list(cal["primary"]["cells"].values()),
+            "vt_ratio_sens_two_per_family": [c for v in sens["two_per_family"].values() for c in v],
+            "vt_ratio_sens_x1_drive": [c for v in sens["x1_drive"].values() for c in v],
+            "vt_ratio_sens_single_inv": list(sens["single_inv_all_families"])}.get(method, [])
+
+
+def audit_records(records: list[dict], cache: Cache | None, args) -> tuple[list[str], int, list]:
+    """GO checks: completeness, uniqueness, finiteness, scope invariants, recomputed metrics."""
+    problems, clipped = [], []
+    seen: dict = {}
+    for r in records:
+        key = (r["method"], r["experiment"], r["run_id"])
+        seen[key] = seen.get(key, 0) + 1
+        for scope in required_scopes(r["method"], r["experiment"]):
+            if r["scopes"].get(scope) is None:
+                problems.append(f"{r['method']} {r['run_id']}: required scope {scope} missing")
+        for scope, m in r["scopes"].items():
+            if m is None:
+                continue
+            for part in ("micro", "macro"):
+                for k in SUMMARY_METRICS:
+                    if not np.isfinite(m[part][k]):
+                        problems.append(f"{r['method']} {r['run_id']} {scope}: {part} {k} "
+                                        f"= {m[part][k]}")
+        for topology, detail in (r["info"].get("per_type") or {}).items():
+            if detail.get("clipped"):
+                clipped.append((r["method"], r["run_id"], topology, detail["clipped"]))
+    problems += [f"{k[0]} {k[2]}: recorded {n} times" for k, n in seen.items() if n > 1]
+    found: dict = {}
+    for k in seen:
+        found[k[:2]] = found.get(k[:2], 0) + 1
     for key, n in expected_runs().items():
         if found.get(key, 0) != n:
             problems.append(f"{key[0]} {key[1]}: {found.get(key, 0)} of {n} runs")
-    bad = frame[~np.isfinite(frame[["macro_MAE", "micro_MAE"]]).all(axis=1)]
-    if len(bad):
-        problems.append(f"non-finite metrics in {len(bad)} rows")
+    if cache is None:
+        return problems, 0, clipped
+    scopes = Scopes(cache)
+    manifests = dict(load_manifests(["E1", "E2", "E3"]))
     checked = 0
-    if cache is not None:  # recompute every run's MAE from its saved predictions
-        for path in sorted(args.out_root.glob("*/E*.jsonl")):
-            for line in path.read_text(encoding="utf-8").splitlines():
-                r = json.loads(line)
-                saved = np.load(args.pred_root / r["method"] / f"{r['run_id']}.npz")
-                pred, rows = saved["pred"], saved["rows"]
-                ok = np.isfinite(pred)
-                mae = float(np.abs(pred[ok] - cache.y[rows][ok]).mean())
-                if not np.isclose(mae, r["check"]["mae_finite"], rtol=1e-9, atol=1e-12):
-                    problems.append(f"{r['method']} {r['run_id']}: MAE recheck {mae} != "
-                                    f"{r['check']['mae_finite']}")
-                full = r["scopes"].get("all")
-                if full is not None and ok.all() and not np.isclose(
-                        mae, full["micro"]["MAE"], rtol=1e-9):
-                    problems.append(f"{r['method']} {r['run_id']}: scope 'all' micro MAE differs")
-                checked += 1
-    table = summarize(frame)
+    for r in records:
+        tag = f"{r['method']} {r['run_id']}"
+        manifest = manifests[r["manifest"]]
+        saved = np.load(args.pred_root / r["method"] / f"{r['run_id']}.npz")
+        pred, rows = saved["pred"], saved["rows"]
+        if not np.array_equal(rows, scopes.test_rows(r["manifest"], manifest)):
+            problems.append(f"{tag}: saved rows are not the manifest's full test rows")
+            continue
+        ok = np.isfinite(pred)
+        mae = float(np.abs(pred[ok] - cache.y[rows][ok]).mean()) if ok.any() else None
+        if mae is None or not np.isclose(mae, r["check"]["mae_finite"], rtol=1e-9, atol=1e-12):
+            problems.append(f"{tag}: MAE recheck {mae} != {r['check']['mae_finite']}")
+        cal = _calibration_cells(r["method"])
+        if cal and np.isfinite(pred[np.isin(cache.cells[rows], cal)]).any():
+            problems.append(f"{tag}: calibration cells have saved predictions")
+        masks = scopes.masks(r["manifest"], manifest)
+        for scope, m in r["scopes"].items():
+            if m is None:
+                continue
+            mask = masks[scope]
+            n_cells = len(np.unique(cache.cells[rows[mask]]))
+            if m["micro"]["n"] != int(mask.sum()) or m["macro"]["n_groups"] != n_cells:
+                problems.append(f"{tag} {scope}: n={m['micro']['n']}/{int(mask.sum())}, "
+                                f"cells={m['macro']['n_groups']}/{n_cells}")
+            elif not np.isclose(np.abs(pred[mask] - cache.y[rows[mask]]).mean(),
+                                m["micro"]["MAE"], rtol=1e-9):
+                problems.append(f"{tag} {scope}: micro MAE recheck differs")
+        checked += 1
+    return problems, checked, clipped
+
+
+def merge_per_cell(records: list[dict], args) -> list[str]:
+    """<out-root>/<method>/<experiment>_per_cell.csv from the per-run tables of recorded runs."""
+    problems, groups = [], {}
+    for r in records:
+        groups.setdefault((r["method"], r["experiment"]), []).append(r["run_id"])
+    for (method, experiment), run_ids in groups.items():
+        frames = []
+        for run_id in run_ids:
+            path = args.pred_root / method / "per_cell" / f"{run_id}.csv"
+            if path.exists():
+                frames.append(pd.read_csv(path, keep_default_na=False))
+            else:
+                problems.append(f"{method} {run_id}: per-cell table missing")
+        if frames:
+            out = args.out_root / method / f"{experiment}_per_cell.csv"
+            out.write_bytes(pd.concat(frames, ignore_index=True)
+                            .to_csv(index=False, lineterminator="\n").encode("utf-8"))
+    return problems
+
+
+def cmd_summary(args, cache: Cache | None) -> None:
+    records = all_records(args.out_root)
+    if not records:
+        raise SystemExit("no M1 results found")
+    problems, checked, clipped = audit_records(records, cache, args)
+    problems += merge_per_cell(records, args)
+    table = summarize(_rows_for_summary(records))
     write_json(args.out_root / "summary.json", {
         "problems": problems, "runs_rechecked": checked,
+        "clipped_predictions": [list(c) for c in clipped],
         "table": json.loads(table.to_json(orient="records"))})
     lines = ["# M1 baseline summary", "",
              "Generated by `scripts/plan_v4_m1.py summary`. MAE in ps; RE in %; "
-             "E2/E3 values are means over the folds of each regime, then over seeds.", ""]
+             "E2/E3 values are means over the folds of each regime, then over seeds.",
+             "E2 Ridge/LightGBM: seeds sharing a validation VT (11/37/71, 23/53) share one "
+             "deterministic computation, so E2 has 2 distinct results per fold, not 5.",
+             "`M1 SUMMARY PASS` covers M1-01..M1-04 only; M1 GO also needs M1-05 Ridge+.", ""]
     cols = ["method", "experiment", "scope", "regime", "seeds", "folds", "macro_MAE",
             "macro_MAE_sd", "micro_MAE", "macro_P90RE_pct", "macro_P99RE_pct", "macro_R2"]
     lines.append("| " + " | ".join(cols) + " |")
@@ -563,7 +700,8 @@ def cmd_summary(args, cache: Cache | None) -> None:
     for row in table[cols].itertuples(index=False):
         lines.append("| " + " | ".join(f"{v:.4f}" if isinstance(v, float) else str(v)
                                        for v in row) + " |")
-    lines += ["", f"Runs rechecked from saved predictions: {checked}", ""]
+    lines += ["", f"Runs rechecked from saved predictions: {checked}",
+              f"Runs/types with clipped predictions: {len(clipped)}", ""]
     lines += ["## GO checks", ""] + ([f"- FAIL: {p}" for p in problems] or ["- all PASS"])
     (args.out_root / "summary.md").write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
     print("\n".join(lines[-(len(problems) or 1) - 2:]))
@@ -599,7 +737,19 @@ def main() -> None:
     scopes = Scopes(cache)
     {"lut": cmd_lut, "ridge": cmd_ridge, "lgbm": cmd_lgbm, "ratio": cmd_ratio}[args.command](
         args, cache, scopes)
-    print(f"[done] {args.command} {time.perf_counter() - t0:.0f}s", flush=True)
+    print(f"[done] {args.command} {time.perf_counter() - t0:.0f}s peak_rss={peak_memory_gb()}",
+          flush=True)
+
+
+def peak_memory_gb() -> str:
+    """Peak resident memory of this process (needs psutil; Windows reports peak working set)."""
+    try:
+        import psutil
+        info = psutil.Process().memory_info()
+        peak = getattr(info, "peak_wset", None) or getattr(info, "rss")
+        return f"{peak / 2**30:.2f}GB"
+    except ImportError:
+        return "n/a (pip install psutil)"
 
 
 if __name__ == "__main__":

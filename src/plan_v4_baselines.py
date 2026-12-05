@@ -182,23 +182,37 @@ def ridge_design(x: np.ndarray, names: list[str], kind: str) -> tuple[np.ndarray
 
 
 class RidgeFit:
-    """Ridge on standardized columns (fit rows only; zero-variance columns dropped),
-    solved for every alpha at once through an eigendecomposition of X'X/n."""
+    """Ridge on standardized columns (fit rows only; zero-variance columns dropped), solved for
+    every alpha at once. The spectrum comes from an SVD of the R factor of a chunked QR of Z
+    (Z = QR, so singular values are those of Z, without squaring the condition number as an
+    eigendecomposition of Z'Z would). Directions with singular value <= NULL_RTOL * s_max are
+    the numerical null space (e.g. is_rise vs table_cell_rise/fall) and get zero weight."""
+
+    NULL_RTOL = 1e-10
+    CHUNK = 200_000
 
     def __init__(self, x: np.ndarray, u: np.ndarray):
         self.mean = x.mean(axis=0)
         std = x.std(axis=0)
         self.keep = std > 1e-12
         self.std = std[self.keep]
-        z = (x[:, self.keep] - self.mean[self.keep]) / self.std
         self.u_mean = float(np.mean(u))
-        n = len(u)
-        gram = z.T @ z / n
-        self.eigval, self.eigvec = np.linalg.eigh(gram)
-        self.proj = self.eigvec.T @ (z.T @ (u - self.u_mean) / n)
+        n, p = len(u), int(self.keep.sum())
+        r = np.zeros((0, p))
+        ztu = np.zeros(p)
+        for start in range(0, n, self.CHUNK):
+            z = (x[start:start + self.CHUNK, self.keep] - self.mean[self.keep]) / self.std
+            r = np.linalg.qr(np.vstack([r, z]), mode="r")
+            ztu += z.T @ (u[start:start + self.CHUNK] - self.u_mean)
+        _, s, vt = np.linalg.svd(r, full_matrices=False)
+        live = s > self.NULL_RTOL * (s[0] if s.size else 0.0)
+        self.null_dims = int((~live).sum())
+        self.eigvec = vt[live].T
+        self.eigval = s[live] ** 2 / n
+        self.proj = self.eigvec.T @ (ztu / n)
 
     def coef(self, alpha: float) -> np.ndarray:
-        return self.eigvec @ (self.proj / (np.maximum(self.eigval, 0.0) + alpha))
+        return self.eigvec @ (self.proj / (self.eigval + alpha))
 
     def predict(self, x: np.ndarray, alpha: float) -> np.ndarray:
         z = (x[:, self.keep] - self.mean[self.keep]) / self.std
@@ -212,6 +226,9 @@ LGBM_BASE_PARAMS = {
     "objective": "regression", "learning_rate": 0.05, "min_data_in_leaf": 20,
     "feature_fraction": 1.0, "bagging_fraction": 1.0, "bagging_freq": 0, "max_bin": 255,
     "lambda_l2": 0.0, "deterministic": True, "force_row_wise": True, "verbose": -1,
+    # Histogram bins from every row: the default samples 200,000 rows by seed, which would make
+    # large types (AO333/OA333, up to ~740k rows) seed-dependent and break E2 split sharing.
+    "bin_construct_sample_cnt": 2_000_000,
 }
 LGBM_MAX_ROUNDS = 5000
 LGBM_EARLY_STOP = 100

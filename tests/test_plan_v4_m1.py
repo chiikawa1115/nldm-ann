@@ -131,15 +131,21 @@ def test_validation_floor_adds_one_table_per_missing_type() -> None:
 
 # ----------------------------------------------------------------------------- end to end
 
-@pytest.fixture()
-def synthetic_env(tmp_path: Path, monkeypatch):
-    import plan_v4_m1 as m1
+# Reference arc removed for the E2_RVT fold (reference VT = LVT): mimics the 1,372 rows of
+# HAxp5/XOR2/XNOR2 that exist in RVT but have no LVT counterpart.
+DROPPED_REFERENCE = {"cell_base": "NAND2x3_ASAP7_75t", "vt_class": "LVT", "corner": "TT",
+                     "table_type": "cell_rise"}
 
+
+def synthetic_data() -> tuple[pd.DataFrame, np.ndarray]:
     index, y = synthetic_index()
-    sha = "f" * 64
-    stem = "features_synthetic"
-    cache_dir = tmp_path / "cache"
-    cache_dir.mkdir()
+    drop = np.logical_and.reduce([(index[k] == v).to_numpy() for k, v in DROPPED_REFERENCE.items()])
+    return index[~drop].reset_index(drop=True), y[~drop]
+
+
+def write_cache(cache_dir: Path, index: pd.DataFrame, y: np.ndarray, sha: str, stem: str,
+                feature_edit=None) -> None:
+    cache_dir.mkdir(parents=True)
     feats = pd.DataFrame({
         "log_slew": np.log(index["slew"]), "log_load": np.log(index["load"]),
         "drive_strength": index["size"], "pin_influence": 1.0,
@@ -151,6 +157,8 @@ def synthetic_env(tmp_path: Path, monkeypatch):
         "related_pin_cap_missing": 0.0,
         "type_code": index["topology_type"].map({t: i for i, t in enumerate(TYPES)}),
     }).astype(np.float32)
+    if feature_edit is not None:
+        feature_edit(index, feats)
     groups = {"base_other": ["log_slew", "log_load", "drive_strength", "type_code"],
               "arc": ["pin_influence"], "ordinal": ["vt_ordinal", "corner_ordinal", "is_rise"],
               "pin_cap": ["pin_cap_own", "pin_cap_ref_vt", "pin_cap_ref_vt_lvt", "pin_cap_ref_tt",
@@ -161,6 +169,15 @@ def synthetic_env(tmp_path: Path, monkeypatch):
     write_json(cache_dir / f"{stem}.json", {"provenance": {"dataset_sha256": sha},
                                             "columns": list(feats.columns), "groups": groups})
 
+
+@pytest.fixture()
+def m1_env(tmp_path: Path, monkeypatch):
+    """Synthetic manifests + calibration file; returns make(name, y_edit, feature_edit) that
+    writes a cache and returns run(*argv) and the paths of that variant."""
+    import plan_v4_m1 as m1
+
+    index, y = synthetic_data()
+    sha = "f" * 64
     mdir = tmp_path / "manifests"
     catalog = index.drop_duplicates("cell_base")[["cell_base", "family", "topology_type", "size"]]
     catalog = catalog.assign(in_mainline=True, n_sizes_in_type=3)
@@ -184,22 +201,35 @@ def synthetic_env(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(m1, "MANIFEST_DIR", mdir)
     monkeypatch.setattr(m1, "CALIBRATION", tmp_path / "cal.json")
     monkeypatch.setattr(m1, "LGBM_MAX_ROUNDS", 40)  # speed only; logic is unchanged
-    base = ["--cache-dir", str(cache_dir), "--cache-stem", stem,
-            "--out-root", str(tmp_path / "m1"), "--pred-root", str(tmp_path / "preds")]
 
-    def run(*argv: str) -> None:
-        monkeypatch.setattr(sys, "argv", ["plan_v4_m1.py", *argv, *base])
-        m1.main()
+    def make(name: str = "base", y_edit=None, feature_edit=None):
+        y_var = y.copy() if y_edit is None else y_edit(index, y.copy())
+        stem = "features_synthetic"
+        write_cache(tmp_path / name / "cache", index, y_var, sha, stem, feature_edit)
+        out, preds = tmp_path / name / "m1", tmp_path / name / "preds"
+        base = ["--cache-dir", str(tmp_path / name / "cache"), "--cache-stem", stem,
+                "--out-root", str(out), "--pred-root", str(preds)]
 
-    return run, tmp_path / "m1", y
+        def run(*argv: str) -> None:
+            monkeypatch.setattr(sys, "argv", ["plan_v4_m1.py", *argv, *base])
+            m1.main()
+
+        return run, out, preds
+
+    return make, index, y
 
 
 def _records(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def test_end_to_end_all_baselines(synthetic_env) -> None:
-    run, out, y = synthetic_env
+def _pred(preds: Path, method: str, run_id: str) -> np.ndarray:
+    return np.load(preds / method / f"{run_id}.npz")["pred"]
+
+
+def test_end_to_end_all_baselines(m1_env) -> None:
+    make, index, _ = m1_env
+    run, out, preds = make()
     run("lut")
     run("ratio")
     run("ridge")
@@ -210,17 +240,32 @@ def test_end_to_end_all_baselines(synthetic_env) -> None:
     # raw-axis LUT is exact on this surface (linear in slew and load within a table)
     assert max(r["scopes"]["all"]["micro"]["MAE"] for r in lut) < 1e-4  # float32 target
 
-    vt = _records(out / "vt_ratio" / "E2.jsonl")
+    vt = {r["heldout_vt"]: r for r in _records(out / "vt_ratio" / "E2.jsonl")}
     assert len(vt) == 4
-    for r in vt:  # VT factor is a constant ratio, so ratio scaling is exact
+    for r in vt.values():  # VT factor is a constant ratio, so ratio scaling is exact
         assert r["scopes"]["primary"]["micro"]["MAE"] < 1e-4
         assert "all" not in r["scopes"]  # calibration cells are never scored
         assert r["scopes"]["primary"]["macro"]["n_groups"] == 8  # 12 cells - 4 calibration
+        saved = np.load(preds / "vt_ratio" / f"{r['run_id']}.npz")
+        cal_rows = np.isin(index["cell_base"].to_numpy()[saved["rows"]],
+                           ["INVx1_ASAP7_75t", "NAND2x1_ASAP7_75t", "AOI21x1_ASAP7_75t",
+                            "OAI21x1_ASAP7_75t"])
+        assert np.isnan(saved["pred"][cal_rows]).all()  # not even kept in the .npz
     sens = _records(out / "vt_ratio_sens_two_per_family" / "E2.jsonl")
     assert all(r["scopes"]["common_ratio_sensitivity"]["macro"]["n_groups"] == 4 for r in sens)
 
+    # E2_RVT: rows without an LVT reference are outside 'primary' but inside 'all'
+    ridge_rvt = next(r for r in _records(out / "ridge_log_quad" / "E2.jsonl")
+                     if r["heldout_vt"] == "RVT")
+    n_all, n_primary = (ridge_rvt["scopes"][s]["micro"]["n"] for s in ("all", "primary"))
+    assert vt["RVT"]["info"]["reference_match_rate"] < 1.0
+    assert vt["RVT"]["scopes"]["primary"]["micro"]["n"] == n_primary
+    assert n_all - n_primary == 49 + 4 * 3 * 2 * 49  # dropped table + 4 calibration cells
+
     size = _records(out / "size_ratio" / "E3.jsonl")
-    assert len(size) == 12 and all(r["info"]["size_match_rate"] == 1.0 for r in size)
+    assert len(size) == 12
+    assert all(r["info"]["size_match_rate"] == 1.0 for r in size
+               if not r["heldout_cell_base"].startswith("NAND2"))
 
     ridge = _records(out / "ridge_log_quad" / "E2.jsonl")
     assert len(ridge) == 20
@@ -236,14 +281,101 @@ def test_end_to_end_all_baselines(synthetic_env) -> None:
 
     run("summary")
     summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-    assert summary["problems"] == [] and summary["runs_rechecked"] > 0
+    assert summary["problems"] == [] and summary["runs_rechecked"] == 5 * 2 + 16 + 12 + 3 * 85
     assert (out / "summary.md").read_text(encoding="utf-8").rstrip().endswith("all PASS")
+    per_cell = pd.read_csv(out / "ridge_log_quad" / "E2_per_cell.csv")
+    assert not per_cell.duplicated(["run_id", "scope", "cell_base"]).any()
 
 
-def test_summary_fails_on_missing_runs(synthetic_env) -> None:
-    run, out, _ = synthetic_env
-    run("lut", "--seeds", "11")
+def test_test_labels_never_reach_training(m1_env) -> None:
+    """Poison every test label of one manifest per experiment: predictions must not move."""
+    make, index, _ = m1_env
+    poisons = {  # test rows of one manifest per experiment
+        "E1": resolve_split(index, e1_manifests("f" * 64)[5], 11) == "test",  # E1_seed11_r50
+        "E2": (index["vt_class"] == "SLVT").to_numpy(),
+        "E3": (index["cell_base"] == "INVx2_ASAP7_75t").to_numpy(),
+    }
+    commands = {"E1": [("lut",), ("ridge", "--exp", "E1"), ("lgbm", "--exp", "E1")],
+                "E2": [("ridge", "--exp", "E2"), ("lgbm", "--exp", "E2")],
+                "E3": [("ridge", "--exp", "E3"), ("lgbm", "--exp", "E3"), ("ratio",)]}
+    checks = {"E1": [("lut_linear", "E1_seed11_r50"), ("ridge_log_quad", "E1_seed11_r50_s11"),
+                     ("lgbm", "E1_seed11_r50_s11")],
+              "E2": [("ridge_log_quad", "E2_SLVT_s11"), ("lgbm", "E2_SLVT_s11")],
+              "E3": [("ridge_log_quad", "E3_INVx2_s11"), ("lgbm", "E3_INVx2_s11"),
+                     ("size_ratio", "E3_INVx2")]}
+    for exp, poison in poisons.items():
+        def y_edit(_, y, poison=poison):
+            y[poison] += 1000.0
+            return y
+
+        variants = [make(f"{exp}_clean"), make(f"{exp}_poisoned", y_edit=y_edit)]
+        for run, _, _ in variants:
+            for argv in commands[exp]:
+                run(*argv, "--seeds", "11", *(("--threads", "1") if argv[0] == "lgbm" else ()))
+        for method, run_id in checks[exp]:
+            assert np.array_equal(_pred(variants[0][2], method, run_id),
+                                  _pred(variants[1][2], method, run_id),
+                                  equal_nan=True), (method, run_id)
+
+
+def test_e2_ignores_heldout_own_pin_cap(m1_env) -> None:
+    make, _, _ = m1_env
+
+    def feature_edit(index, feats):
+        feats.loc[(index["vt_class"] == "SLVT").to_numpy(), "pin_cap_own"] = 999.0
+
+    variants = [make("clean"), make("poisoned", feature_edit=feature_edit)]
+    for run, _, _ in variants:
+        run("ridge", "--exp", "E2", "--seeds", "11")
+        run("lgbm", "--exp", "E2", "--seeds", "11", "--threads", "1")
+    for method in ("ridge_log_quad", "ridge_log_linear", "lgbm"):
+        assert np.array_equal(_pred(variants[0][2], method, "E2_SLVT_s11"),
+                              _pred(variants[1][2], method, "E2_SLVT_s11"))
+
+
+def test_ridge_collinear_columns_are_stable() -> None:
+    rng = np.random.default_rng(3)
+    a, b = rng.normal(size=500), rng.normal(size=500)
+    x = np.column_stack([a, 1.0 - a, b, a + b])  # two exact linear dependencies
+    u = 0.5 + 2.0 * a - 3.0 * b
+    fit = bl.RidgeFit(x, u)
+    assert fit.null_dims == 2
+    coef = fit.coef(1e-8)
+    assert np.isfinite(coef).all() and np.abs(coef).max() < 10
+    assert np.allclose(fit.predict(x, 1e-8), u, atol=1e-6)
+
+
+def test_recorder_repairs_torn_line_and_summary_flags_duplicates(m1_env) -> None:
+    import plan_v4_m1 as m1
+
+    make, _, _ = m1_env
+    run, out, preds = make()
+    run("lut")
+    jsonl = out / "lut_linear" / "E1.jsonl"
+    lines = jsonl.read_bytes().split(b"\n")
+    jsonl.write_bytes(b"\n".join(lines[:4]) + b"\n" + lines[4][:50])  # torn 5th record
+    rec = m1.Recorder(out, "lut_linear", "E1", preds)
+    assert len(rec.done) == 4 and jsonl.read_bytes().endswith(b"\n")
+    run("lut")  # re-runs only the torn run
+    assert len(_records(jsonl)) == 5
+    run("ratio")
+    run("ridge")
+    run("lgbm", "--threads", "1")
+    run("summary")
+    jsonl.write_bytes(jsonl.read_bytes() + jsonl.read_bytes().split(b"\n")[0] + b"\n")
     with pytest.raises(SystemExit):
         run("summary")
-    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-    assert any("lut_linear E1: 1 of 5" in p for p in summary["problems"])
+    problems = json.loads((out / "summary.json").read_text(encoding="utf-8"))["problems"]
+    assert any("recorded 2 times" in p for p in problems)
+
+
+def test_summary_rejects_missing_runs_and_type_subsets(m1_env) -> None:
+    make, _, _ = m1_env
+    run, out, _ = make()
+    run("lut", "--seeds", "11")
+    run("ridge", "--exp", "E1", "--seeds", "11", "--types", "INV")
+    with pytest.raises(SystemExit):
+        run("summary")
+    problems = json.loads((out / "summary.json").read_text(encoding="utf-8"))["problems"]
+    assert any("lut_linear E1: 1 of 5" in p for p in problems)
+    assert any("not the manifest's full test rows" in p for p in problems)
