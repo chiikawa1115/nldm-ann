@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "locked_at": "2026-12-05",
+  "used_by": "M1-04 VT Ratio Scaling (E2) only; see EXPERIMENT_PLAN.md Block 2",
+  "locked_before_results": "No M1/M2 run existed when this file was committed.",
+  "primary": {
+    "rule": "per family, the most basic gate of that family at its smallest size",
+    "cells": {
+      "INVBUF": "INVxp33_ASAP7_75t",
+      "SIMPLE": "NAND2xp33_ASAP7_75t",
+      "AO": "AOI21xp33_ASAP7_75t",
+      "OA": "OAI21xp33_ASAP7_75t"
+    }
+  },
+  "sensitivity": {
+    "note": "Reported as robustness only; may never replace the primary result.",
+    "two_per_family": {
+      "INVBUF": ["INVxp33_ASAP7_75t", "BUFx2_ASAP7_75t"],
+      "SIMPLE": ["NAND2xp33_ASAP7_75t", "NOR2xp33_ASAP7_75t"],
+      "AO": ["AOI21xp33_ASAP7_75t", "AO21x1_ASAP7_75t"],
+      "OA": ["OAI21xp33_ASAP7_75t", "OA21x2_ASAP7_75t"]
+    },
+    "x1_drive": {
+      "INVBUF": ["INVx1_ASAP7_75t"],
+      "SIMPLE": ["NAND2x1_ASAP7_75t"],
+      "AO": ["AOI21x1_ASAP7_75t"],
+      "OA": ["OAI21x1_ASAP7_75t"]
+    },
+    "single_inv_all_families": ["INVxp33_ASAP7_75t"],
+    "single_inv_all_families_groups": ["table_type", "corner"],
+    "single_inv_all_families_note": "k_vt computed over 6 groups (rise/fall x corner) from INVxp33 only, then applied to all 4 families"
+  },
+  "k_vt": {
+    "groups": ["family", "table_type", "corner"],
+    "statistic": "median of delay_heldout / delay_ref over matched grid points",
+    "match_key": ["cell_base", "corner", "output_pin", "related_pin", "timing_sense", "timing_type",
+                  "when", "table_type", "slew", "load"],
+    "float_decimals_for_match": 9,
+    "ref_floor_ps": 1.0,
+    "ref_floor_rule": "only grid points with delay_ref >= 1 ps enter the median (no filter on delay_heldout)",
+    "reference_vt": "manifest reference_vt of each E2 fold (RVT; LVT for the RVT fold)"
+  },
+  "scoring_exclusion": {
+    "scope": "E2 cross-method test scoring only, identical for every method",
+    "excluded_cells": "primary cells (4); a sensitivity variant is compared on the cells outside the union of all candidate calibration cells",
+    "unchanged": "training and validation partitions; E1, E3, Blocks 3-5 use all 167 cells",
+    "also_report": "methods without calibration data also report on all 167 cells"
+  }
+}

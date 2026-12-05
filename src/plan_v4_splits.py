@@ -16,8 +16,8 @@ from plan_v4_data import CORNER_ORDER, TABLE_KEY, VT_ORDER
 
 SEEDS = (11, 23, 37, 53, 71)
 E1_RATIOS = (0.2, 0.5)
-L0_TARGET_TABLES = 2000
-L0_SEED = 20261018
+L0_TABLES_PER_TYPE = 4  # one per VT (2026-12-05 revision; replaces the 2,000-table sample)
+L0_SEED = 20261205
 
 
 def _mix64(values: np.ndarray) -> np.ndarray:
@@ -104,19 +104,39 @@ def e4_manifests(dataset_sha: str) -> list[dict]:
     } for i, corner in enumerate(CORNER_ORDER)]
 
 
-def l0_table_sample(tables: pd.DataFrame, target: int = L0_TARGET_TABLES,
-                    seed: int = L0_SEED) -> pd.DataFrame:
-    """Stratified by family x topology type: equal quota per type, leftover quota spread
-    round-robin over types that still have tables. `tables`: one row per table."""
+def l0_table_sample(tables: pd.DataFrame, seed: int = L0_SEED) -> pd.DataFrame:
+    """L0 subset (EXPERIMENT_PLAN Block 1, 2026-12-05): 4 tables per topology type, one per VT,
+    with FF/TT/SS each at least once and two cell_rise + two cell_fall per type.
+
+    `tables`: one row per delay table with TABLE_KEY + family + topology_type. Types are visited in
+    a seed-shuffled order and the repeated (4th) corner cycles FF, TT, SS over that order, so the
+    extra corner is split ~evenly across types. Within a type, the VT -> (corner, rise/fall)
+    pairing is a seed-dependent permutation (no fixed VT/corner coupling such as SRAM-SS).
+    Each slot takes one table uniformly at random among the type's tables with that
+    (VT, corner, table_type). Raises if a type lacks any of the 24 combinations.
+    """
     rng = np.random.default_rng(seed)
-    shuffled = tables.sample(frac=1.0, random_state=rng.integers(2**31)).reset_index(drop=True)
-    shuffled["_rank"] = shuffled.groupby(["family", "topology_type"]).cumcount()
-    n_types = shuffled.groupby(["family", "topology_type"]).ngroups
-    quota = target // n_types
-    picked = shuffled[shuffled["_rank"] < quota]
-    remaining = shuffled[shuffled["_rank"] >= quota].sort_values(["_rank", "family", "topology_type"])
-    picked = pd.concat([picked, remaining.head(target - len(picked))])
-    return picked.drop(columns="_rank").sort_values(TABLE_KEY).reset_index(drop=True)
+    tables = tables.sort_values(TABLE_KEY, kind="mergesort").reset_index(drop=True)
+    types = sorted(tables[["family", "topology_type"]].drop_duplicates().itertuples(index=False,
+                                                                                    name=None))
+    order = [types[i] for i in rng.permutation(len(types))]
+    combos = {(v, c, t) for v in VT_ORDER for c in CORNER_ORDER for t in ("cell_rise", "cell_fall")}
+    picked = []
+    for rank, (family, topology) in enumerate(order):
+        group = tables[(tables["family"] == family) & (tables["topology_type"] == topology)]
+        present = set(zip(group["vt_class"], group["corner"], group["table_type"]))
+        if not combos <= present:
+            raise ValueError(f"L0 sample: {topology} lacks {sorted(combos - present)}")
+        corners = list(CORNER_ORDER) + [CORNER_ORDER[rank % len(CORNER_ORDER)]]
+        corners = [corners[i] for i in rng.permutation(4)]
+        kinds = [["cell_rise", "cell_rise", "cell_fall", "cell_fall"][i] for i in rng.permutation(4)]
+        for vt, corner, kind in zip(VT_ORDER, corners, kinds):
+            cand = group[(group["vt_class"] == vt) & (group["corner"] == corner)
+                         & (group["table_type"] == kind)]
+            picked.append(cand.index[int(rng.integers(len(cand)))])
+    out = tables.loc[picked]
+    assert len(out) == L0_TABLES_PER_TYPE * len(types) and not out.duplicated(TABLE_KEY).any()
+    return out.sort_values(TABLE_KEY).reset_index(drop=True)
 
 
 def resolve_labels(df: pd.DataFrame, manifest: dict) -> np.ndarray:

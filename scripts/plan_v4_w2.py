@@ -3,6 +3,7 @@
 Usage:
   .venv/Scripts/python.exe scripts/plan_v4_w2.py              # manifests + cache
   .venv/Scripts/python.exe scripts/plan_v4_w2.py --skip-cache # manifests only
+  .venv/Scripts/python.exe scripts/plan_v4_w2.py --only-l0    # rewrite L0 sample + its index entry only
 Manifests are small and committed. The feature cache (.npy) is git-ignored and
 regenerated on each machine; its name carries the dataset hash and a hash of
 the feature code so caches from different machines can be compared.
@@ -64,6 +65,22 @@ def file_hash(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def write_l0_sample(rows: pd.DataFrame, out_dir: Path) -> dict:
+    """Write L0_table_sample.csv and return its manifest_index entry."""
+    tables = rows.drop_duplicates(TABLE_KEY)[TABLE_KEY + ["family", "topology_type"]]
+    l0 = l0_table_sample(tables)
+    path = out_dir / "L0_table_sample.csv"
+    l0.to_csv(path, index=False, lineterminator="\n")
+    entry = {"path": "L0_table_sample.csv", "sha256": file_hash(path), "tables": int(len(l0)),
+             "by_family": l0.groupby("family").size().to_dict(),
+             "types": int(l0.groupby(["family", "topology_type"]).ngroups),
+             "by_vt": l0.groupby("vt_class").size().to_dict(),
+             "by_corner": l0.groupby("corner").size().to_dict(),
+             "by_table_type": l0.groupby("table_type").size().to_dict()}
+    print(f"[L0] {entry['tables']} tables {entry['by_family']} corners {entry['by_corner']}")
+    return entry
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--parquet", type=Path, default=REPO / "data/processed/asap7_nldm.parquet")
@@ -74,6 +91,8 @@ def main() -> None:
     parser.add_argument("--out-dir", type=Path, default=REPO / "experiments/plan_v4/manifests")
     parser.add_argument("--cache-dir", type=Path, default=REPO / "data/cache/plan_v4")
     parser.add_argument("--skip-cache", action="store_true")
+    parser.add_argument("--only-l0", action="store_true",
+                        help="only rewrite L0_table_sample.csv and its manifest_index.json entry")
     args = parser.parse_args()
     start = time.time()
     metadata = verify_parquet(args.parquet, args.reference)
@@ -86,6 +105,12 @@ def main() -> None:
                       how="left", validate="many_to_one")
     rows = rows.sort_values(TABLE_KEY + ["slew", "load"], kind="mergesort").reset_index(drop=True)
     print(f"[load] {len(rows):,} rows, {time.time() - start:.0f}s")
+    if args.only_l0:
+        index_path = args.out_dir / "manifest_index.json"
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        index["L0_table_sample"] = write_l0_sample(rows, args.out_dir)
+        write_json(index_path, index)
+        return
 
     manifests = (e1_manifests(sha) + e2_manifests(sha) + e3_manifests(catalog, sha)
                  + e4_manifests(sha))
@@ -118,20 +143,12 @@ def main() -> None:
     print(f"[manifests] {len(index)} written, test and validation group-disjoint, "
           f"{time.time() - start:.0f}s")
 
-    tables = rows.drop_duplicates(TABLE_KEY)[TABLE_KEY + ["family", "topology_type"]]
-    l0 = l0_table_sample(tables)
-    l0.to_csv(args.out_dir / "L0_table_sample.csv", index=False, lineterminator="\n")
-    l0_summary = l0.groupby("family").size().to_dict()
     write_json(args.out_dir / "manifest_index.json", {
         "schema_version": 1, "provenance": prov, "count": len(index), "manifests": index,
-        "L0_table_sample": {"path": "L0_table_sample.csv",
-                            "sha256": file_hash(args.out_dir / "L0_table_sample.csv"),
-                            "tables": int(len(l0)), "by_family": l0_summary,
-                            "types": int(l0.groupby(["family", "topology_type"]).ngroups)},
+        "L0_table_sample": write_l0_sample(rows, args.out_dir),
         "by_experiment": pd.Series([m["experiment"] for m in manifests]).value_counts()
         .sort_index().to_dict(),
     })
-    print(f"[L0] {len(l0)} tables {l0_summary}")
     if args.skip_cache:
         return
 

@@ -46,7 +46,7 @@
 | **E4（Leave-one-corner-out）全量（L1/L2 × 3 corners × 5 seeds）** | **Cut（移出主線；附錄最多留 1 組 L2 leave-TT-out）** | 3 corner 的 P/V/T 完全共線；leave-FF/SS-out 是兩點外插且不納入 gate，跑全量 L1/L2 耗時卻無法得出可辯護的 PVT 結論。 |
 | **E1 holdout = 0.2** | **Cut（僅保留 holdout = 0.5）** | 7×7 table 僅 49 點，holdout 0.2（39 點訓練）過於寬鬆且與 0.5 重複；刪去可立即砍半 E1（含 L0）算力。 |
 | **E3 中 22 個僅 2-size 的 types（44 個純外插 folds）** | **Cut（E3 聚焦於 ≥3 sizes 的 17 個 types）** | 僅 2 種 size 的 type 只能 1 點外推另 1 點，毫無統計與方法比較價值；聚焦 ≥3 sizes 可保留全部 ~42 個內插 folds 並節省 ~37% E3 算力。 |
-| **L0 全量 2,000 tables × 5 seeds（10,000 個 MLP）** | **Trim 為分層抽樣 300–400 tables × 5 seeds**（2026-12-03 審查後由 3 seeds 改回 5） | L0 僅作 E1 random-point 基準，且已有 Nangate45 負結果。統計審查指出 3 seeds（df=2）的 t 臨界值 4.303 比 5 seeds 的 2.776 寬 1.55 倍，容易讓 L0→L1 gate 假 FAIL，且 L0/L1 seed 數不同無法完整配對，故 seeds 維持 5，只縮減 tables 數。 |
+| **L0 全量 2,000 tables × 5 seeds（10,000 個 MLP）** | **Trim 為分層抽樣 344 tables（86 types × 4，2026-12-05 鎖定）× 5 seeds**（2026-12-03 審查後由 3 seeds 改回 5） | L0 僅作 E1 random-point 基準，且已有 Nangate45 負結果。統計審查指出 3 seeds（df=2）的 t 臨界值 4.303 比 5 seeds 的 2.776 寬 1.55 倍，容易讓 L0→L1 gate 假 FAIL，且 L0/L1 seed 數不同無法完整配對，故 seeds 維持 5，只縮減 tables 數。 |
 | **延伸 C（跨 VT few-shot）、L3 全量 5-seed、SEQ family、GF180 / IHP SG13G2** | **Cut（列為 Future Work）** | 超過碩士論文聚焦上限（`MAX_PRIMARY_CLAIMS = 2`），且在主線 W2–W8 尚未啟動前會嚴重分散精力。 |
 | **舊 42 維特徵之補跑（unseen_corner / joint_unseen Ridge）** | **Cut** | 既有 10-run 結果已足作歷史動機；舊特徵含 95.46% 衝突，不值得再投入算力。 |
 | **Target 變換 4 選 1 全量矩陣搜索** | **Trim 為 M0 Pilot（3–5 types）單次鎖定** | 僅在 sanity/pilot 階段比較 raw z-score / signed log / shifted log，選定 1 種即鎖定，不帶入全量實驗。 |
@@ -97,7 +97,7 @@
   - E4 `leave-FF-out` / `leave-SS-out` 與所有 L1 E4 runs（P/V/T 共線、兩點外插）。
   - E1 holdout = 0.2（與 0.5 重複）。
   - E3 僅 2 種 size 的 22 個 types（純 1-to-1 外插）。
-  - L0 2,000 tables × 5 seeds 全量（縮減為 300–400 tables × 5 seeds）。
+  - L0 2,000 tables × 5 seeds 全量（縮減為 344 tables × 5 seeds）。
   - 延伸 C（few-shot VT 校準）、SEQ family、GF180 / IHP SG13G2 外部驗證、舊 42 維特徵補跑。
 
 ---
@@ -111,12 +111,17 @@
 > - **Target 變換已鎖定為 `zscore`（M0-03r，2026-12-05；第一次 M0-03 未收斂已作廢）**：15/15 runs 收斂（`epochs_run` 317–2019 < 3000），5-type validation macro MAE 均值 **`zscore` 1.4389 ps** 勝過 `shifted_log`（1.5942 ps）與 `signed_log`（1.6456 ps），與次佳差距 10.79% ≥ 2% 未觸發平手，合併負 delay MAE 1.7929 ps（n=14）通過檢查；詳見 `experiments/plan_v4/m0/M0-03r/summary.md`。
 > - **防洩漏**：所有 split 在 group/table 層完成後才展開；normalization、超參數、early stopping、conformal calibration 皆禁止觸及 test labels。
 > - **Seeds**：所有模型（含 L0）一律 5 seeds（`11, 23, 37, 53, 71`）。
-> - **Validation（2026-12-03 實作於 `src/plan_v4_splits.py::resolve_split`）**：validation 一律從 train partition 以 group 為單位切出，test partition 不變。E1、E3、E4：以 seed 決定的約 10% **整張 table** 為 validation（E1 中這些 table 的 train 點成為 validation，test 點仍為 test）。E2：從訓練用的 3 個 VT 中依 seed 輪替留出 1 個 VT。E3 不採 leave-one-size-out validation，因為 3-size types 再扣掉 1 個 size 後只剩 1 個訓練 size；因此 E3 的 early stopping 反映的是 table 層級而非跨 size 的誤差，列為限制。
+> - **Validation（2026-12-03 實作於 `src/plan_v4_splits.py::resolve_split`）**：validation 一律從 train partition 以 group 為單位切出，test partition 不變。E1、E3、E4：以 seed 決定的約 10% **整張 table** 為 validation（E1 中這些 table 的 train 點成為 validation，test 點仍為 test；L0 除外，見 Block 1「L0 訓練協議」）。E2：從 held-out 與 reference 以外的 2 個訓練 VT 中依 seed 輪替留出 1 個 VT（2026-12-04 修正；評 test 前須 refit，見下一條）。E3 不採 leave-one-size-out validation，因為 3-size types 再扣掉 1 個 size 後只剩 1 個訓練 size；因此 E3 的 early stopping 反映的是 table 層級而非跨 size 的誤差，列為限制。
+> - **E2 refit（2026-12-05 鎖定）**：E2 的 validation VT 只能從「held-out 與 reference 以外」的 2 個 VT 輪替，內插 fold 會有部分 seed 把端點 VT 拿去當 validation（`E2_LVT` 的 seeds 11/37/71 留出 SLVT；`E2_RVT` 的 seeds 23/53 留出 SRAM），使訓練集只剩同一側 2 個 VT，held-out VT 的預測從內插變成外插。因此所有 E2 模型一律兩段式：先用 validation VT 選定訓練長度與超參數（MLP 為 `best_epoch`；LightGBM 為 `best_iteration`；Ridge-log / Ridge+ 為 `alpha`），再以全部 3 個訓練 VT（train + validation）從頭重訓到該設定後才評 test。manifests 不變。
+> - **小 type 的 validation 保底（2026-12-05 鎖定）**：E1/E3/E4 的 validation 以全域約 10% 整張 table 抽取，只有 24 張 table 的 8 個 types（`BUFx4f/6f/12f/16f`、`HB1–4`）在部分 seed 可能抽不到任何 validation table。per-type 或 per-family 訓練時，若某 type 在該 seed 沒有 validation table，就在該 type 的訓練 tables 中取 `mix64(hash(TABLE_KEY) ^ seed ^ salt)` 最小的 1 張改為 validation（salt 與 `validation_table_mask` 的 "VALIDATE" 相同）。manifests 不變，保底規則由訓練器實作並記錄於輸出。
+> - **基準方法的 log 與負 delay（2026-12-05 鎖定）**：`Ridge-log`（M1-02）與 `Ridge+`（M1-05）的 log 一律用 `signed_log(y) = sign(y)·log1p(|y|)`（reference delay 同樣處理），不依賴訓練集最小值，也不截斷；標準化時跳過訓練集中變異為 0 的欄位。ANN 的 target 變換仍為 M0-03r 鎖定的 `zscore`。
 
 ### Block 1: 階層式合併粒度、負遷移與 L2 平衡消融（E1 Random-Point）
 - **Claim tested**：C1（RQ1、H1 前半、H2）；排除 A1（E1 部分）、A2、A4、A5。
 - **Why this block exists**：建立 v4 無衝突特徵下的主錨點（main anchor），檢驗從 L0 → L1 → L2 合併是否維持 non-inferior 精度，並量化模型數／參數量取捨與負遷移來源。
-- **Data / split**：E1 random-point（**僅 holdout = 0.5**），每張 7×7 table 內以固定 seed 切分 train/test，validation 依共用規範以整張 table 切出（確保 L0/L1/L2 與所有 baselines 共用完全相同的 test 點）。L0 在分層抽樣之 300–400 張代表性 tables（覆蓋 4 families × 86 types）上評估；L1/L2 報告全量 122,020 tables 及 L0 抽樣交集兩組結果。
+- **Data / split**：E1 random-point（**僅 holdout = 0.5**），每張 7×7 table 內以固定 seed 切分 train/test，validation 依共用規範以整張 table 切出（L0 除外，見下方「L0 訓練協議」；所有方法共用完全相同的 test 點）。L0 在分層抽樣之 344 張 tables 上評估；L1/L2 報告全量 122,020 tables 及 L0 抽樣交集兩組結果。
+- **L0 子集（2026-12-05 鎖定，取代 W2 的 2,000 張清單）**：原 2,000 張清單沒有按 VT 分層，AO32 缺 LVT、AOI32 缺 SRAM。改由 `src/plan_v4_splits.py::l0_table_sample`（seed 20261205）從全量 122,020 張 delay tables 重抽 **344 張 = 86 types × 4 張**：每個 type 的 4 張 SLVT/LVT/RVT/SRAM 各 1 張、FF/TT/SS 各至少 1 張、`cell_rise`/`cell_fall` 各 2 張；重複的第 4 個 corner 依打亂後的 type 順序輪替 FF/TT/SS（各約 29/29/28），每個 type 內 VT 與 (corner, rise/fall) 的配對隨機排列。缺少任何 (VT, corner, rise/fall) 組合的 type 直接報錯。清單由桌機以 `scripts/plan_v4_w2.py --only-l0` 產生並更新 `manifest_index.json`，在任何 L0 訓練前 commit。
+- **L0 訓練協議（2026-12-05 鎖定）**：L0 不套用 E1 的整張 table validation（否則約 10% 的 L0 表沒有訓練點）。每張表的 test 點與 L1/L2 完全相同（`random_point_test_mask`，24 點）；其餘 25 點以 `mix64(hash(TABLE_KEY + slew + load) ^ seed ^ salt)`（salt 為 ASCII "L0VALID"，與 test 遮罩的 hash 區隔）取最小的 5 點為 validation、20 點為 train。輸入只用 `log_slew`、`log_load`（表內其他特徵皆為常數），target 為 `zscore`。架構與正則化在 M2-01 前以少量 L0 表的 validation 結果鎖定一次，避免 L0 成為刻意削弱的對手。
 - **Compared systems（3 Baseline Families）**：
   - 無 reference：`L1 MLP`（86 models）、`L2 MLP`（4 models，比較「無加權」vs「type 等權重」及「capacity-matched 加大版」）、`Ridge-log`、`LightGBM`。
   - 單表／插值基準：`L0 per-table MLP`（抽樣 tables）、`bilinear LUT`（同表訓練點插值，標註僅適用於 E1）。
@@ -126,9 +131,9 @@
   - 成本指標：模型數、總參數量、單次推論延遲（ms / 10k points）、訓練時間。
   - 診斷指標：L1 vs L2 per-type MAE ratio 分布（列出最差 10 個負遷移 types）。
 - **Setup**：L0/L1/L2 均採小型 MLP（2–3 層 × 32–128），L2 capacity-matched 消融測試 3–4 層 × 256；超參數僅由 validation loss 挑選；5 seeds。
-- **Statistics**：Mean ± SD、paired seed difference 與 95% t-CI；明註 5 seeds 共享相同底層 library，CI 屬描述性區間。
+- **Statistics**：Mean ± SD、paired seed difference 與 95% t-CI；明註 5 seeds 共享相同底層 library，CI 屬描述性區間。L0→L1 gate 的主判定改用 86-type paired bootstrap（見 Success criterion），5-seed t-CI 只附報。
 - **Success criterion**：
-  - **L0 → L1 Gate**：在 L0 抽樣交集上，L1/L0 macro MAE 比值之 paired 95% CI 上界 ≤ 1.10（PASS）。
+  - **L0 → L1 Gate（2026-12-05 鎖定口徑；單尾部分暫定，待指導教授確認）**：唯一主判定是在 344 張表上，以 type 分組（86 組）的 macro MAE 比值 R = MacroMAE(L1) / MacroMAE(L0)（先算兩者各自的 86-type 平均，再相除；不是各 type 比值的平均），每個 type 的 MAE 先取 5 seeds 平均，再對 86 個 types 做 paired bootstrap（10,000 次、numpy `default_rng(20261205)`）；**R 的單尾 95% 上界 ≤ 1.10 為 PASS**。5-seed paired t-CI、有覆蓋到的 cell_base macro MAE（明註 cell 數 < 167）與 micro MAE 只附報，不得取代或推翻主判定。
   - **L1 → L2 Gate**：全量上 L2/L1 macro MAE 比值之 paired 95% CI 上界 ≤ 1.10（PASS）；若 FAIL 則停在 L1 並將負遷移分解作為 RQ1 核心發現。
   - 無 reference L1/L2 顯著優於 `Ridge-log`，且對 `LightGBM` 展現可比或更佳之精度／部署成本比。
 - **Failure interpretation**：若 L0→L1 gate 失敗，檢查 `when`/`related_pin` 編碼或 target 縮放是否仍有殘餘衝突；若 L1→L2 失敗但 L0→L1 成功，此非研究失敗，直接以 L1 為主要合併層級，將「哪些 family/types 不宜跨 topology 合併」作為重要貢獻報告。
@@ -143,19 +148,25 @@
   - **E3（Leave-one-size-out）**：聚焦於 **≥ 3 sizes 的 17 個 function types**（涵蓋全部 ~42 個**內插 folds**，外加端點**外插 folds**，兩者嚴格分開報告）。Pin cap 使用該 cell 本身值（明文揭露來自 characterization）。
 - **Compared systems**：
   - 無 reference（資訊對等）：`L1 MLP`、`L2 MLP`（視 Block 1 gate）、`Ridge-log`、`LightGBM`。
-  - 有 reference（**明示資訊不對等**：額外取得同 cell 的 reference table）：`VT/Size Ratio Scaling`（`k × delay_ref`）、`Ridge+`（log-domain reference residual）。
-  - **縮放係數來源（2026-12-03 鎖定，禁止用 held-out 資料估計）**：
-    - `k_vt`（E2）：held-out VT 在訓練資料中完全不存在，無法從訓練集估計。改採業界實務：假設新 VT 只特性化一小組**校準 cell**（固定為每個 family 1 個最小 drive 的 cell，於 M1 前寫死清單），以這組 cell 在 held-out VT 與 reference VT 的 delay 比值中位數作為 `k_vt`（per table type）。校準 cell **從 E2 的評分中排除**（ANN 與所有 baselines 一致排除），並明標此 baseline 額外取得少量 held-out VT 特性化資料。
+  - 有 reference（**明示資訊不對等**：額外取得同 cell 的 reference table）：`Ridge+`（log-domain reference residual，零樣本）；`VT/Size Ratio Scaling`（`k × delay_ref`；E2 另使用校準 cell 的 held-out VT 資料）。E2 的三層分級見下方「E2 資訊分級」。
+  - **縮放係數來源（2026-12-03 鎖定；禁止使用被評分的 held-out test 資料估計，E2 校準 cell 的資料不列入評分）**：
+    - `k_vt`（E2，2026-12-05 修訂並鎖定於 `experiments/plan_v4/E2_calibration_cells.json`）：held-out VT 在訓練資料中完全不存在，無法從訓練集估計。改採業界實務：假設新 VT 只特性化一小組**校準 cell**。
+      - **主規格（唯一，不得事後替換）**：每個 family 取最基本的閘的最小 size：`INVxp33`（INVBUF）、`NAND2xp33`（SIMPLE）、`AOI21xp33`（AO）、`OAI21xp33`（OA）。原規則「每個 family 取 drive 最小的 cell」會選到 `A2O1A1O1Ixp25`、`NAND5xp2` 等罕見的多輸入堆疊閘，OA 有 13 顆 0.33 並列而規則未定義；罕見 cell 不能代表整個 family 的 VT 縮放，會讓這個基準變弱。此修訂於任何 M1/M2 結果產生前完成。
+      - **計算**：以完整格點鍵（`cell_base`、`corner`、`output_pin`、`related_pin`、`timing_sense`、`timing_type`、`when`、`table_type`、`slew`、`load`，浮點取 9 位小數）把校準 cell 在 held-out VT 與該 fold `reference_vt` 的格點一一對應；依 family × rise/fall × corner 分 24 組，只用 `delay_ref ≥ 1 ps` 的格點（不對 `delay_heldout` 篩選），取 `delay_heldout / delay_ref` 的中位數為 `k_vt`，預測為 `k_vt × delay_ref`。對應率要在程式中斷言。
+      - **評分排除**：這 4 顆只在 E2 的跨方法 test 評分中排除（所有方法一致，163 cells）；訓練與 validation partition 不變；E1、E3 與 Blocks 3–5 一律使用全部 167 cells。不使用校準資料的方法另報 167 cells 的結果。
+      - **敏感度分析（只附報，不得取代主結果）**：(1) 每個 family 2 顆（加入 `BUFx2`、`NOR2xp33`、`AO21x1`、`OA21x2`）；(2) x1 drive 4 顆（`INVx1`、`NAND2x1`、`AOI21x1`、`OAI21x1`）；(3) 只用 `INVxp33` 套用到所有 family。比較不同校準組時，評分範圍取「排除所有候選校準 cell 後」的共同 cells。另附 24 組 `k_vt` 數值表。
     - `k_size`（E3）：只用同 type 的**訓練 sizes**，對每個 (slew, load) 格點擬合 delay ≈ a + b / size，再內插／外推到 held-out size；不使用 held-out size 的任何值。
+  - **E2 資訊分級（2026-12-05 鎖定，Table 2 分欄呈現）**：(1) 無 reference：`L1/L2 MLP`、`Ridge-log`、`LightGBM`，沒有任何 held-out VT 資料，只用 reference VT 的 pin cap；(2) 有 reference、零樣本：`Ridge+`，使用目標 cell 在 reference VT 的 delay 表，不使用校準 cell 的 held-out 資料；(3) 有 reference 加校準：`VT Ratio Scaling`，額外使用 4 顆校準 cell 的 held-out VT 資料。表中須註明：在 SLVT/SRAM fold，(1)(2) 是 VT 軸外插，(3) 因已看過該 VT 的校準 cell，實際上是同 VT 內跨 cell 遷移。
+  - **reference 對應不到的列（2026-12-05 鎖定）**：`E2_RVT` 的 test 比其他 fold 多 1,372 列（28 張表：`HAxp5`、`XOR2`、`XNOR2` 在 RVT 有、在 reference VT = LVT 沒有的 arc）。不補值。「有完整對應」沿用上方 `k_vt` 的 10 欄格點鍵（浮點 9 位小數）。E2 主表一律為「163 cells（排除校準 cell）× reference 有對應的列」，所有方法相同；附報：無 reference 的方法另報「167 cells × 全部列」，`Ridge+` 另報「167 cells × reference 有對應的列」。每個 fold 的對應率寫入輸出。
   - 內部消融（E2）：`VT ordinal` vs `VT one-hot`（負對照）；`reference pin cap` vs `no pin cap`。
 - **Metrics**：Per-cell macro MAE、micro MAE、P90/P99RE、R²，分別按「內插 vs 外插」與「per-family」報告；E3 另報告 per-type 分布。
-- **Setup**：沿用 Block 1 鎖定之架構與 target 變換；validation 依共用規範（E2 從訓練用 3 個 VT 依 seed 輪替留出 1 個；E3 為整張 table）；5 seeds。
+- **Setup**：沿用 Block 1 鎖定之架構與 target 變換；validation 依共用規範（E2 從非 reference 的 2 個訓練 VT 依 seed 輪替留出 1 個，選定訓練長度與超參數（MLP 為 `best_epoch`，其他方法見共用規範「E2 refit」）後以 3 個訓練 VT 全部重訓（refit）再評 test；E3 為整張 table）；5 seeds。
 - **Statistics**：E2 以（seed × held-out VT fold）為配對單位，分別對內插（2 folds × 5 seeds）與外插（2 folds × 5 seeds）報告 paired difference 與 95% CI（明註 fold 間共享 cells，非完全獨立）。
 - **Success criterion**：
   - 無 reference ANN 在 E2 內插與 E3 內插均顯著優於 `Ridge-log`，且與 `LightGBM` 具競爭力；VT ordinal 顯著優於 VT one-hot；移除 pin cap 後不致完全崩壞（證明非純洩漏）。
   - 與有 reference 的 `Ratio Scaling` / `Ridge+` 比較時，無論勝負皆如實呈現；若無 reference ANN 輸給有 reference scaling，則明確界定貢獻為「零 reference table 下的泛化能力」。
 - **Failure interpretation**：若無 reference ANN 在 E2 外插（SLVT/SRAM）或 E3 端點外插表現明顯惡化，誠實界定方法適用邊界為「內插區間」；若在 E2 內插也輸給 `Ridge-log` 或 `LightGBM`，則必須在進入 Block 3–5 前重新檢視特徵或收窄「深度學習優勢」主張。
-- **Table / figure target**：第 4 章 Table 2（E2 跨 VT 內插／外插與無/有 reference 總表）、Table 3（E3 跨 size 內插／外插結果）、Fig. 3（pin cap 與 VT 編碼消融圖）。
+- **Table / figure target**：第 4 章 Table 2（E2 跨 VT 內插／外插，依三層資訊分級分欄）、Table 3（E3 跨 size 內插／外插結果）、Fig. 3（pin cap 與 VT 編碼消融圖）。
 - **Priority**：**MUST-RUN**
 
 ### Block 3: 物理一致性約束隔離消融（亮點 A）
@@ -293,4 +304,20 @@
 | corner 約束可被 V/T 繞過 | 主線不輸入 V、T；`process_code`、V、T 移到獨立的 `pvt` 欄位群組，不再屬於 `base_other` | 本文件、`src/plan_v4_features.py` |
 | L0 3 seeds 檢定力不足 | 改回 5 seeds | 本文件 |
 
-**尚未處理、待與指導教授討論**：E2 信賴區間應改為以 cell 為單位的 cluster bootstrap（統計審查 #1）；non-inferiority 檢定改為單尾並定 L0→L2 累積上限（#3、#4）；hold coverage 門檻與 calibration 樣本數（#4）；E3 的 AO/OA 僅 4 個內插 folds，結果標為探索性（#5）；OpenSTA 驗證需區分 E1 與 E2 模型產生的 `.lib`，並揭露 golden transition 只給出誤差下界（EDA #4）；E4 附錄 leave-TT-out 的 reference 改用 FF/SS 並停用 pin cap（洩漏 #2）。
+## 審查修正紀錄（2026-12-05）
+
+以下修訂都在任何 M1、M2 結果產生之前完成。來源是兩輪 agy 審查（四角色圓桌、紅隊），並由人工以資料查證。
+
+| 項目 | 修正 | 位置 |
+|---|---|---|
+| L0 的 2,000 張清單沒有按 VT 分層（AO32 缺 LVT、AOI32 缺 SRAM） | 改從全量重抽 344 張（86 types × 4，VT、corner、rise/fall 同時平衡） | Block 1、`src/plan_v4_splits.py::l0_table_sample` |
+| L0 套用 E1 整張 table validation 會讓約 10% 的 L0 表沒有訓練點 | L0 自有 20 train / 5 val 點切分，test 點與 L1/L2 相同 | Block 1 |
+| L0→L1 gate 同時列出多種口徑，主判定不唯一 | 唯一主判定：86-type macro MAE 比值的 paired bootstrap 單尾 95% 上界 ≤ 1.10；其他只附報 | Block 1 |
+| E2 內插 fold 部分 seed 的 validation VT 是端點 VT，訓練集只剩同側 2 個 VT | E2 一律 refit：用 validation VT 選訓練長度與超參數（MLP `best_epoch`、LightGBM `best_iteration`、Ridge `alpha`）後，以 3 個訓練 VT 重訓再評 test | 共用規範、Block 2 |
+| 8 個只有 24 張表的 types 在部分 seed 沒有 validation table（以已知 23 張驗算：BUFx4f、HB1、HB3、HB4 有 seed 為 0 張） | per-type 或 per-family 訓練時，該 type 的 validation 保底 1 張 | 共用規範 |
+| `Ridge-log`、`Ridge+` 遇到 4,280 列負 delay 無法取 log | 固定用 `signed_log`；跳過變異為 0 的欄位 | 共用規範 |
+| `k_vt` 校準規則「drive 最小」會選到罕見 cell，且 OA 並列未定義 | 改為每個 family 最基本閘的最小 size（4 顆），完整格點鍵對應，只用 delay_ref ≥ 1 ps；3 組敏感度只附報 | Block 2、`experiments/plan_v4/E2_calibration_cells.json` |
+| E2 各方法的資訊量只分「有／無 reference」兩層 | 分三層（無 reference；有 reference 零樣本；有 reference 加校準）並在 Table 2 分欄 | Block 2 |
+| `E2_RVT` 多 1,372 列在 reference VT（LVT）沒有對應 arc | 不補值；E2 主比較只用 reference 有對應的列，無 reference 的方法另報全部列 | Block 2 |
+
+**尚未處理、待與指導教授討論**：E2 信賴區間應改為以 cell 為單位的 cluster bootstrap（統計審查 #1）；non-inferiority 檢定改為單尾並定 L0→L2 累積上限（#3、#4；2026-12-05 起 L0→L1 gate 暫採單尾，待確認；L1→L2 是否同採 86-type bootstrap 一併確認）；hold coverage 門檻與 calibration 樣本數（#4）；E3 的 AO/OA 僅 4 個內插 folds，結果標為探索性（#5）；OpenSTA 驗證需區分 E1 與 E2 模型產生的 `.lib`，並揭露 golden transition 只給出誤差下界（EDA #4）；E4 附錄 leave-TT-out 的 reference 改用 FF/SS 並停用 pin cap（洩漏 #2）。

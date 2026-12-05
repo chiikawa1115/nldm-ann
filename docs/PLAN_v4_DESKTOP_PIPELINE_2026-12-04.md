@@ -359,3 +359,36 @@ foreach ($t in $types) { foreach ($tf in "zscore","signed_log","shifted_log") {
 2. 勝出的 transform 與逐條判定依據，以及和第一次相比結果是否改變。
 3. 5 個 type 的 val macro MAE，第一次和重跑各多少。
 4. 實際花費的時間。
+
+---
+
+## 第五階段：S12 產生新的 L0 清單（344 張，2026-12-05 補充）
+
+背景：L0 子集改為 86 types × 4 張，每個 type 的 4 張 VT 各 1 張、corner 各至少 1 張、rise/fall 各 2 張（見 `EXPERIMENT_PLAN.md` Block 1）。
+抽樣需要完整 parquet，所以在桌機產生。這一步**只**重寫 `experiments/plan_v4/manifests/L0_table_sample.csv` 和
+`manifest_index.json` 裡的 `L0_table_sample` 欄位；137 份 manifests 和特徵快取都不會改變。
+
+### S12. 產生並驗證
+
+```powershell
+git status --short                 # 必須乾淨
+git pull origin plan-v4
+conda activate nldm-v4
+python -m pytest tests/test_plan_v4_w1.py tests/test_plan_v4_w2.py -q
+cmd /c "python scripts/plan_v4_w2.py --only-l0 > experiments/plan_v4/m0/logs/S12_only_l0.log 2>&1"
+Get-Content experiments/plan_v4/m0/logs/S12_only_l0.log -Tail 5
+python -c "import pandas as pd; l=pd.read_csv('experiments/plan_v4/manifests/L0_table_sample.csv', keep_default_na=False); g=l.groupby(['family','topology_type']); print(len(l), g.ngroups, bool((g.vt_class.nunique()==4).all()), bool((g.corner.nunique()==3).all()), bool(((l.table_type=='cell_rise').groupby([l.family,l.topology_type]).sum()==2).all()), l.corner.value_counts().to_dict())"
+cmd /c "python scripts/plan_v4_preflight.py > experiments/plan_v4/m0/logs/S12_preflight.log 2>&1"
+Get-Content experiments/plan_v4/m0/logs/S12_preflight.log -Tail 8
+git status --short
+```
+
+- 載入 parquet 需要約 6–8 GB RAM，先關掉其他大型程式（第一次 S1 曾因記憶體不足失敗）。
+- **通過條件**：
+  1. pytest 全部通過。
+  2. log 結尾有 `[L0] 344 tables`。
+  3. 驗證指令印出 `344 86 True True True`，最後的 corner 計數三個值相差不超過 1。
+  4. preflight 四項全 PASS。
+  5. `git status` 只有 `L0_table_sample.csv`、`manifest_index.json`、`preflight_<主機>.json` 與 S12 log 有變動。
+- **失敗時**：照規則 5 寫 `FAILED_S12.md`。不要 commit 新的 L0 清單。
+- 通過後 commit：`data(plan-v4): regenerate L0 sample (344 tables, 86 types x 4)`，push 後停止並回報 S12 的 log 結尾與驗證指令的輸出。

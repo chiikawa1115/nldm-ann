@@ -1,7 +1,8 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+REPO = Path(__file__).parents[1]
+sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).parent))
 
 import numpy as np
@@ -263,18 +264,72 @@ def test_group_disjoint_check_catches_leak():
         assert_group_disjoint(rows, labels, point)
 
 
+def _l0_tables(types, n_cells=2, n_pins=2):
+    return pd.DataFrame([
+        {"cell_base": f"{t}x{c}", "vt_class": vt, "corner": corner, "output_pin": "Y",
+         "related_pin": f"A{p}", "timing_sense": "x", "timing_type": "c", "when": "",
+         "table_type": kind, "family": fam, "topology_type": t}
+        for fam, t in types for c in range(n_cells) for p in range(n_pins)
+        for vt in ("SLVT", "LVT", "RVT", "SRAM") for corner in ("FF", "TT", "SS")
+        for kind in ("cell_rise", "cell_fall")])
+
+
 def test_l0_sample_is_stratified_and_deterministic():
-    tables = pd.DataFrame([
-        {"cell_base": f"{t}{i}", "vt_class": "RVT", "corner": "TT", "output_pin": "Y",
-         "related_pin": "A", "timing_sense": "x", "timing_type": "c", "when": "",
-         "table_type": "cell_rise", "family": fam, "topology_type": t}
-        for fam, t, n in [("AO", "AO333", 500), ("SIMPLE", "INV", 3), ("SIMPLE", "NAND2", 40)]
-        for i in range(n)])
-    sample = l0_table_sample(tables, target=60, seed=1)
-    assert len(sample) == 60 and sample.equals(l0_table_sample(tables, target=60, seed=1))
-    counts = sample.groupby("topology_type").size().to_dict()
-    assert counts["INV"] == 3                        # small type fully taken
-    assert counts["NAND2"] >= 20 and counts["AO333"] >= 20
+    types = [("AO", f"AO{i}") for i in range(4)] + [("SIMPLE", f"NAND{i}") for i in range(5)]
+    tables = _l0_tables(types)
+    sample = l0_table_sample(tables, seed=1)
+    assert len(sample) == 4 * len(types)
+    assert sample.equals(l0_table_sample(tables.sample(frac=1.0, random_state=0), seed=1))
+    assert not sample.equals(l0_table_sample(tables, seed=2))
+    for _, group in sample.groupby(["family", "topology_type"]):
+        assert sorted(group["vt_class"]) == sorted(["SLVT", "LVT", "RVT", "SRAM"])
+        assert set(group["corner"]) == {"FF", "TT", "SS"}
+        assert (group["table_type"] == "cell_rise").sum() == 2
+    # The repeated corner is spread over types: 9 types -> 3 extra slots per corner.
+    assert sample["corner"].value_counts().to_dict() == {"FF": 12, "TT": 12, "SS": 12}
+
+
+def test_l0_sample_extra_corner_balanced_when_types_not_multiple_of_three():
+    types = [("AO", f"AO{i}") for i in range(7)] + [("OA", f"OA{i}") for i in range(4)]
+    sample = l0_table_sample(_l0_tables(types, n_cells=1, n_pins=1), seed=3)
+    counts = sample["corner"].value_counts()
+    assert len(sample) == 44 and counts.max() - counts.min() <= 1
+
+
+def test_write_l0_sample_updates_only_the_l0_index_entry(tmp_path):
+    sys.path.insert(0, str(REPO / "scripts"))
+    from plan_v4_w2 import file_hash, write_l0_sample
+    rows = _l0_tables([("AO", "AO21"), ("SIMPLE", "NAND2")])
+    index = {"manifests": [{"path": "E1_x.json", "sha256": "abc"}], "count": 1}
+    index["L0_table_sample"] = write_l0_sample(rows, tmp_path)
+    entry = index["L0_table_sample"]
+    csv = tmp_path / "L0_table_sample.csv"
+    assert entry["sha256"] == file_hash(csv) and entry["tables"] == 8 and entry["types"] == 2
+    assert b"\r" not in csv.read_bytes()
+    assert index["manifests"] == [{"path": "E1_x.json", "sha256": "abc"}]
+    assert entry["by_vt"] == {"LVT": 2, "RVT": 2, "SLVT": 2, "SRAM": 2}
+
+
+def test_e2_calibration_cells_exist_in_catalog_with_matching_family():
+    import json
+    spec = json.loads((REPO / "experiments/plan_v4/E2_calibration_cells.json").read_text("utf-8"))
+    catalog = pd.read_csv(REPO / "experiments/plan_v4/w1/cell_type_catalog.csv")
+    family = dict(zip(catalog["cell_base"], catalog["family"]))
+    mainline = set(catalog.loc[catalog["in_mainline"], "cell_base"])
+    pairs = list(spec["primary"]["cells"].items())
+    for name in ("two_per_family", "x1_drive"):
+        pairs += [(f, c) for f, cells in spec["sensitivity"][name].items() for c in cells]
+    pairs += [("INVBUF", c) for c in spec["sensitivity"]["single_inv_all_families"]]
+    for fam, cell in pairs:
+        assert cell in mainline and family[cell] == fam, cell
+    assert sorted(spec["primary"]["cells"]) == ["AO", "INVBUF", "OA", "SIMPLE"]
+
+
+def test_l0_sample_rejects_type_missing_a_combination():
+    tables = _l0_tables([("AO", "AO32")])
+    tables = tables[~((tables["vt_class"] == "LVT") & (tables["corner"] == "SS"))]
+    with pytest.raises(ValueError, match="AO32 lacks"):
+        l0_table_sample(tables, seed=1)
 
 
 def test_written_artifacts_use_lf_only(tmp_path):
