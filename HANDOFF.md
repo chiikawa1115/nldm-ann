@@ -1,6 +1,31 @@
 # NLDM-ANN 專案接力指南 (AGY Handoff)
 
-## 最新接續點：Plan v4 M0 桌機流水線（2026-12-04 22:42 — S0 PASS，S1 待重跑至 S11）
+## 最新接續點：Plan v4 M0 + S12 全數完工，待進入 M1（2026-12-05 21:20）
+
+- **Git 分支 / Commit**：`plan-v4` @ `f969682`（S12 完工，已 push 至 `origin/plan-v4`）
+- **相關文件**：[PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md](docs/PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md)、[EXPERIMENT_PLAN.md](docs/experiment-plan/EXPERIMENT_PLAN.md)、[EXPERIMENT_TRACKER.md](docs/experiment-plan/EXPERIMENT_TRACKER.md)
+- **Python / 硬體環境**：`F:\ana\envs\nldm-v4\python.exe`（conda `nldm-v4`，GTX 1070 8GB，Windows 32 GB RAM）
+- **已完成（M0-01 ~ M0-04 + S12）**：
+  - **M0-01 / M0-02**（`878681a`, `65dc6c1`）：特徵衝突數 0（5,978,980 列），快取 stem `features_79ae211cec38_cd58daca32de`，137 份 manifests 含 validation 欄位，`|y| < 1 ps` 門檻鎖定（1,402 / 5,978,980 列，0.0234%）。
+  - **M0-04**（`d05a8fe`）：`src/plan_v4_train.py` 上線，GTX 1070 tiny overfit PASS（`INV` 2,000 rows × 3,000 epochs，train micro $R^2$ = 0.999898，MAE = 0.6209 ps，peak VRAM = 22.66 MiB）。
+  - **M0-03r**（`8a74374`）：15/15 runs 全數收斂（validation only，973.92 s），正式鎖定 target transform 為 **`zscore`**（5-type mean val macro MAE **1.4389 ps** vs `shifted_log` 1.5942 / `signed_log` 1.6456，差距 10.79% ≥ 2%；見 [M0-03r/summary.md](experiments/plan_v4/m0/M0-03r/summary.md)）。
+  - **M1 前置規格鎖定**（`d5a9277`）：L0 改為 86 types × 4 = 344 張分層抽樣；E2 校準 cell 鎖定於 [E2_calibration_cells.json](experiments/plan_v4/E2_calibration_cells.json)（`INVxp33`、`NAND2xp33`、`AOI21xp33`、`OAI21xp33` 及 3 組敏感度）；Ridge-log / Ridge+ 採用 `signed_log`。
+  - **S12**（`f969682`）：完成 344 張 L0 抽樣與驗證（首次因可用虛擬記憶體 8.43 GB 觸發 `ArrowMemoryError`，已依規則 5 紀錄於 [FAILED_S12.md](experiments/plan_v4/m0/FAILED_S12.md) @ `2eca9a0`；釋放記憶體至 14.36 GB RAM / 17.91 GB 虛擬記憶體後重跑 PASS）：
+    - `pytest tests/test_plan_v4_w1.py tests/test_plan_v4_w2.py -q`：44 passed in 6.71s
+    - [S12_only_l0.log](experiments/plan_v4/m0/logs/S12_only_l0.log)：`[L0] 344 tables {'AO': 112, 'INVBUF': 44, 'OA': 100, 'SIMPLE': 88} corners {'FF': 115, 'SS': 114, 'TT': 115}`
+    - 平衡驗證：`344 86 True True True {'TT': 115, 'FF': 115, 'SS': 114}`
+    - [S12_preflight.log](experiments/plan_v4/m0/logs/S12_preflight.log)：`dataset` / `manifests` / `cache` / `cuda` 四項全 PASS（[preflight_DESKTOP-0P2BF8K.json](experiments/plan_v4/preflight_DESKTOP-0P2BF8K.json)）
+    - [manifest_index.json](experiments/plan_v4/manifests/manifest_index.json) 僅更新 `L0_table_sample`（SHA-256 `9a159be64ce8f007a9b0c491b344d5f3714c507e653db7aadc83a5e4153004d3`），137 份 manifests 與特徵快取未動。
+- **本機操作注意事項**：
+  - **Git Push 避坑**：PATH 首位的 `F:\vendor\git-for-windows\cmd\git.exe` 使用 `credential.helper = helper-selector` 會在非互動終端卡住；`git pull` / `git push` 請改用 `C:\Program Files\Git\cmd\git.exe`（使用 `credential.helper = manager`）。
+  - **記憶體注意**：載入完整 parquet（~6–8 GB RAM）前先關閉 Edge 等高佔用程式，維持可用虛擬記憶體 ≥ 15 GB。
+  - **嚴守規範**：不可修改 6 個凍結檔、不可 commit parquet / `data/cache/` / `.pt` / `asap7_nldm.metadata.json`、超參數僅看 validation 決定、log 用 `cmd /c "... > LOG 2>&1"`。
+- **下一步（接力即做）**：
+  - 啟動 **M1（Baselines）**：`M1-01`（Bilinear LUT，READY）、`M1-02`（Ridge-log，READY）、`M1-03`（LightGBM，READY）、`M1-04`（VT Ratio & Size Scaling，READY）；完成 `M1-01` 後解鎖 `M1-05`（Ridge+）。
+
+---
+
+## 歷史接續點：Plan v4 M0 桌機流水線 S1 首次中斷（2026-12-04 22:42）
 
 - **Git 分支 / Commit**：`plan-v4` @ `9712393`（已 pull 至 `6f6f897` 並 push `FAILED_S1.md`）
 - **執行手冊**：[PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md](docs/PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md)（S0–S11，做完 S11 停止、不進入 M1）
