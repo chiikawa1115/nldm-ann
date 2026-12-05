@@ -1,14 +1,29 @@
 {
   "L0_table_sample": {
+    "by_corner": {
+      "FF": 115,
+      "SS": 114,
+      "TT": 115
+    },
     "by_family": {
-      "AO": 666,
-      "INVBUF": 253,
-      "OA": 575,
-      "SIMPLE": 506
+      "AO": 112,
+      "INVBUF": 44,
+      "OA": 100,
+      "SIMPLE": 88
+    },
+    "by_table_type": {
+      "cell_fall": 172,
+      "cell_rise": 172
+    },
+    "by_vt": {
+      "LVT": 86,
+      "RVT": 86,
+      "SLVT": 86,
+      "SRAM": 86
     },
     "path": "L0_table_sample.csv",
-    "sha256": "4d07d5107c8876ef1099f3f3e0b4a44472c245c3e4bfcd86b8bfc0c398f141c4",
-    "tables": 2000,
+    "sha256": "9a159be64ce8f007a9b0c491b344d5f3714c507e653db7aadc83a5e4153004d3",
+    "tables": 344,
     "types": 86
   },
   "by_experiment": {
