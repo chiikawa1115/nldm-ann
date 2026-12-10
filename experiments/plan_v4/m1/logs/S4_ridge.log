@@ -1,0 +1,21 @@
+[cache] features_79ae211cec38_cd58daca32de rows=5,978,980 cols=68
+[ridge_log_quad] E1_seed11_r50_s11 all: macro MAE 9.7119 ps, micro MAE 8.6471 ps, P99RE 57.95%
+[ridge_log_linear] E1_seed11_r50_s11 all: macro MAE 16.8115 ps, micro MAE 16.4320 ps, P99RE 76.63%
+[ridge_log_quad] E1_seed23_r50_s23 all: macro MAE 9.6700 ps, micro MAE 8.6684 ps, P99RE 57.49%
+[ridge_log_linear] E1_seed23_r50_s23 all: macro MAE 16.8315 ps, micro MAE 16.4631 ps, P99RE 75.69%
+[ridge_log_quad] E1_seed37_r50_s37 all: macro MAE 9.6695 ps, micro MAE 8.6670 ps, P99RE 57.75%
+[ridge_log_linear] E1_seed37_r50_s37 all: macro MAE 16.8105 ps, micro MAE 16.4573 ps, P99RE 76.36%
+[ridge_log_quad] E1_seed53_r50_s53 all: macro MAE 9.6195 ps, micro MAE 8.6377 ps, P99RE 58.39%
+[ridge_log_linear] E1_seed53_r50_s53 all: macro MAE 16.8111 ps, micro MAE 16.4575 ps, P99RE 75.65%
+[ridge_log_quad] E1_seed71_r50_s71 all: macro MAE 9.6095 ps, micro MAE 8.6538 ps, P99RE 57.97%
+[ridge_log_linear] E1_seed71_r50_s71 all: macro MAE 16.7381 ps, micro MAE 16.4454 ps, P99RE 76.49%
+[ridge_log_quad] E2_LVT_s11 primary: macro MAE 7.5664 ps, micro MAE 7.1886 ps, P99RE 49.99%
+[ridge_log_linear] E2_LVT_s11 primary: macro MAE 13.7269 ps, micro MAE 13.8111 ps, P99RE 70.30%
+[ridge_log_quad] E2_LVT_s23 primary: macro MAE 7.5838 ps, micro MAE 7.1451 ps, P99RE 53.81%
+[ridge_log_linear] E2_LVT_s23 primary: macro MAE 13.7963 ps, micro MAE 13.8045 ps, P99RE 72.50%
+[ridge_log_quad] E2_LVT_s37 primary: macro MAE 7.5664 ps, micro MAE 7.1886 ps, P99RE 49.99%
+[ridge_log_linear] E2_LVT_s37 primary: macro MAE 13.7269 ps, micro MAE 13.8111 ps, P99RE 70.30%
+[ridge_log_quad] E2_LVT_s53 primary: macro MAE 7.5838 ps, micro MAE 7.1451 ps, P99RE 53.81%
+[ridge_log_linear] E2_LVT_s53 primary: macro MAE 13.7963 ps, micro MAE 13.8045 ps, P99RE 72.50%
+[ridge_log_quad] E2_LVT_s71 primary: macro MAE 7.5664 ps, micro MAE 7.1886 ps, P99RE 49.99%
+[ridge_log_linear] E2_LVT_s71 primary: macro MAE 13.7269 ps, micro MAE 13.8111 ps, P99RE 70.30%

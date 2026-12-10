@@ -1,0 +1,4 @@
+[cache] features_79ae211cec38_cd58daca32de rows=5,978,980 cols=68
+[lut_linear] E1_seed11_r50 all: macro MAE 1.9693 ps, micro MAE 1.5905 ps, P99RE 31.21%
+[lut_linear_logaxes] E1_seed11_r50 all: macro MAE 10.0515 ps, micro MAE 9.6489 ps, P99RE 84.94%
+[done] lut 1008s peak_rss=4.44GB

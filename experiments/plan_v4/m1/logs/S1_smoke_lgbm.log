@@ -1,1 +1,27 @@
 [cache] features_79ae211cec38_cd58daca32de rows=5,978,980 cols=68
+[lgbm] E1_seed11_r50_s11 all: macro MAE 1.3360 ps, micro MAE 0.3211 ps, P99RE 13.65%
+[lgbm] E2_LVT_s11 primary: macro MAE 15.8862 ps, micro MAE 21.2040 ps, P99RE 173.52%
+[lgbm] E2_RVT_s11 primary: macro MAE 15.8769 ps, micro MAE 21.1962 ps, P99RE 61.01%
+[lgbm] E2_SLVT_s11 primary: macro MAE 9.4957 ps, micro MAE 11.9036 ps, P99RE 215.96%
+[lgbm] E2_SRAM_s11 primary: macro MAE 22.9583 ps, micro MAE 30.6518 ps, P99RE 54.91%
+[lgbm] E3_AOI22x1_s11 all: macro MAE 20.2194 ps, micro MAE 20.2194 ps, P99RE 93.55%
+[lgbm] E3_AOI22xp33_s11 all: macro MAE 17.4141 ps, micro MAE 17.4141 ps, P99RE 82.11%
+[lgbm] E3_AOI22xp5_s11 all: macro MAE 11.4439 ps, micro MAE 11.4439 ps, P99RE 43.12%
+[lgbm] E3_INVx1_s11 all: macro MAE 17.0174 ps, micro MAE 17.0174 ps, P99RE 48.95%
+[lgbm] E3_INVx11_s11 all: macro MAE 4.2248 ps, micro MAE 4.2248 ps, P99RE 22.18%
+[lgbm] E3_INVx13_s11 all: macro MAE 17.9566 ps, micro MAE 17.9566 ps, P99RE 48.53%
+[lgbm] E3_INVx2_s11 all: macro MAE 14.8509 ps, micro MAE 14.8509 ps, P99RE 101.81%
+[lgbm] E3_INVx3_s11 all: macro MAE 7.0675 ps, micro MAE 7.0675 ps, P99RE 51.13%
+[lgbm] E3_INVx4_s11 all: macro MAE 7.4628 ps, micro MAE 7.4628 ps, P99RE 31.34%
+[lgbm] E3_INVx5_s11 all: macro MAE 3.6308 ps, micro MAE 3.6308 ps, P99RE 22.24%
+[lgbm] E3_INVx6_s11 all: macro MAE 10.5990 ps, micro MAE 10.5990 ps, P99RE 25.55%
+[lgbm] E3_INVx8_s11 all: macro MAE 6.2189 ps, micro MAE 6.2189 ps, P99RE 28.93%
+[lgbm] E3_INVxp33_s11 all: macro MAE 31.5738 ps, micro MAE 31.5738 ps, P99RE 50.41%
+[lgbm] E3_INVxp67_s11 all: macro MAE 12.9630 ps, micro MAE 12.9630 ps, P99RE 88.71%
+[lgbm] E3_NAND2x1_s11 all: macro MAE 9.1165 ps, micro MAE 9.1165 ps, P99RE 67.80%
+[lgbm] E3_NAND2x1p5_s11 all: macro MAE 5.1341 ps, micro MAE 5.1341 ps, P99RE 82.87%
+[lgbm] E3_NAND2x2_s11 all: macro MAE 23.6711 ps, micro MAE 23.6711 ps, P99RE 71.62%
+[lgbm] E3_NAND2xp33_s11 all: macro MAE 30.5706 ps, micro MAE 30.5706 ps, P99RE 49.76%
+[lgbm] E3_NAND2xp5_s11 all: macro MAE 13.8545 ps, micro MAE 13.8545 ps, P99RE 83.18%
+[lgbm] E3_NAND2xp67_s11 all: macro MAE 15.7728 ps, micro MAE 15.7728 ps, P99RE 92.16%
+[done] lgbm 2034s peak_rss=4.72GB

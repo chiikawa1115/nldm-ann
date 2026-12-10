@@ -1,0 +1,5 @@
+[cache] features_79ae211cec38_cd58daca32de rows=5,978,980 cols=68
+[lgbm] E1_seed11_r50_s11 all: macro MAE 1.1992 ps, micro MAE 0.4638 ps, P99RE 10.78%
+[lgbm] E1_seed23_r50_s23 all: macro MAE 1.1817 ps, micro MAE 0.4600 ps, P99RE 10.50%
+[lgbm] E1_seed37_r50_s37 all: macro MAE 1.2206 ps, micro MAE 0.4620 ps, P99RE 11.23%
+[lgbm] E1_seed53_r50_s53 all: macro MAE 1.2424 ps, micro MAE 0.4698 ps, P99RE 12.37%

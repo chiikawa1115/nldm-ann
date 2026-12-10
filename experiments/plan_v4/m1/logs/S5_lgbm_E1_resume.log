@@ -1,0 +1,3 @@
+[cache] features_79ae211cec38_cd58daca32de rows=5,978,980 cols=68
+[lgbm] E1_seed71_r50_s71 all: macro MAE 1.2142 ps, micro MAE 0.4725 ps, P99RE 10.77%
+[done] lgbm 4636s peak_rss=5.17GB
