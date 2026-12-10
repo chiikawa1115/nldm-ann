@@ -1,6 +1,43 @@
 # NLDM-ANN 專案接力指南 (AGY Handoff)
 
-## 最新接續點：Plan v4 M0 + S12 全數完工，待進入 M1（2026-12-05 21:20）
+## 最新接續點：Plan v4 M1（M1-01 ~ M1-04 Baselines）100% 完工並通過 GO 驗證（2026-12-11 01:07）
+
+- **Git 分支 / Commit**：`plan-v4` @ `7518440`（`exp(plan-v4): M1 baselines (LUT, Ridge-log, LightGBM, ratio scaling)`，全程在 F 槽執行、零修改程式碼，已同步並推至 `origin/plan-v4`）
+- **執行手冊與總表**：[PLAN_v4_M1_RUNBOOK_2026-12-05.md](docs/PLAN_v4_M1_RUNBOOK_2026-12-05.md)、[summary.md](experiments/plan_v4/m1/summary.md)、[summary.json](experiments/plan_v4/m1/summary.json)
+- **Python / 硬體環境**：`F:\ana\envs\nldm-v4\python.exe`（conda `nldm-v4`，GTX 1070 8GB，Ryzen 5 2600X，Windows 32 GB RAM）
+- **GO 驗證結果**：**`M1 SUMMARY PASS`**（1,317 個 runs 全數由已存 `.npz` 預測檔重算 MAE 吻合、無非有限值、**`clipped_predictions = 0`**、所有提交單檔 ≤ `2.11 MB` `< 5 MB`）。
+- **F 槽重要產物留存（請勿刪除，後續 M2 配對檢定與訓練沿用）**：
+  - 特徵快取：`F:\nldm-ann-work\data\cache\plan_v4`（`features_79ae211cec38_cd58daca32de*`，SHA-256 & `matrix_sha256` 已驗證）
+  - M1 測試預測檔（`.npz` 與逐 cell 表，未進 git，供 M2 配對 bootstrap 檢定使用）：**`F:\nldm-ann-work\data\cache\plan_v4\m1_preds\m1\`**
+  - F 槽鏡像輸出與接力檔：`F:\nldm-ann-work\m1\`、`F:\nldm-ann-work\HANDOFF_M1_LIVE.md`
+
+### M1 階段完成總覽
+
+| 階段 | 內容 | 狀態 | 實測耗時 / `peak_rss` / 驗證結果 |
+|---|---|---|---|
+| `M1-S0` | 環境、`lightgbm==4.6.0`、`psutil`、`pytest` | **DONE** | 63 passed (`190.15s`) |
+| `M1-S1` | 小規模 Smoke（Ridge / LightGBM / LUT） | **DONE** | F 槽全 PASS：Ridge `464s`/`8.31GB`、LightGBM `2034s`/`4.72GB`、LUT `1008s`/`4.44GB`（未 commit `m1_smoke/`） |
+| `M1-S2` | M1-01 LUT（E1 × 5 seeds） | **DONE** | `4467s`（1h14m），`peak_rss=4.62GB`；`lut_linear` / `lut_linear_logaxes` 各 5/5 |
+| `M1-S3` | M1-04 Ratio Scaling（VT + Size） | **DONE** | `244s`（4m），`peak_rss=3.88GB`；`size_ratio` 76 folds `min_size_match_rate=1.0`、`vt_ratio` 4×24 組 `match_rate=1.0` |
+| `M1-S4` | M1-02 Ridge-log（E1 / E2 / E3） | **DONE** | 續跑段 `5342s`（含暫停前合計 ~1h49m），`peak_rss=9.74GB`；`ridge_log_{quad,linear}` 各 E1=5 / E2=20 / E3=380 |
+| `M1-S5a` | M1-03 LightGBM `--exp E3` | **DONE** | `13137s`（3h39m），`peak_rss=4.60GB`；380/380 |
+| `M1-S5b` | M1-03 LightGBM `--exp E1` | **DONE** | 前 4 組 `18354s` + 續跑 `seed 71` `4636s`（合計 ~6h23m），`peak_rss=5.17GB`；5/5 |
+| `M1-S5c` | M1-03 LightGBM `--exp E2` | **DONE** | `15420s`（4h17m），`peak_rss=5.73GB`；20/20 |
+| `M1-S6` | Summary、GO 檢查、同步 repo、commit & push | **DONE** | `705s`（11m45s）；**`M1 SUMMARY PASS`**（1,317 runs 重算通過，0 clipped），已 commit @ `7518440` |
+
+### M1 核心基準成果摘要（Macro MAE, ps；詳見 `experiments/plan_v4/m1/summary.md`）
+
+- **E1 (`all`)**：`lgbm` **1.2116**｜`lut_linear` **1.9758**｜`ridge_log_quad` **9.6561**｜`lut_linear_logaxes` 10.0147｜`ridge_log_linear` 16.8005
+- **E2 (`primary`) — 內插 / 外插**：`vt_ratio`（有 reference）**3.4725 / 5.8365**｜`ridge_log_quad`（無 reference）**8.4929 / 13.6442**｜`ridge_log_linear` 15.2139 / 19.3107｜`lgbm` 19.2347 / 21.0183
+- **E3 (`size_matched`) — 內插 / 外插**：`lgbm` **11.2765 / 22.4239**｜`size_ratio` **12.8108 / 25.4635**｜`ridge_log_quad` 14.0646 / 29.5451｜`ridge_log_linear` 16.5545 / 27.5913
+
+- **下一步（待使用者指示）**：
+  - `M1-05`（Ridge+）：定義（LIBMixer reference residual vs v4 加特徵版）待指導教授確認後另行補跑。
+  - 進入 **M2（L0 / L1 / L2 GPU-resident MLP 主線）**：留在這台 GTX 1070 8GB 桌機並繼續透過 `--cache-dir F:\nldm-ann-work\data\cache\plan_v4` 在 F 槽執行（避開 C 槽 SSD I/O 異常；同時建議留意 C 槽剩餘空間並備份重要資料）。
+
+---
+
+## 歷史接續點：Plan v4 M0 + S12 全數完工，待進入 M1（2026-12-05 21:20）
 
 - **Git 分支 / Commit**：`plan-v4` @ `f969682`（S12 完工，已 push 至 `origin/plan-v4`）
 - **相關文件**：[PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md](docs/PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md)、[EXPERIMENT_PLAN.md](docs/experiment-plan/EXPERIMENT_PLAN.md)、[EXPERIMENT_TRACKER.md](docs/experiment-plan/EXPERIMENT_TRACKER.md)
