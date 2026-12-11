@@ -3,7 +3,7 @@
 ## 最新接續點：Plan v4 M1（M1-01 ~ M1-04 Baselines）100% 完工並通過 GO 驗證（2026-12-11 01:07）
 
 - **Git 分支 / Commit**：`plan-v4` @ `7518440`（`exp(plan-v4): M1 baselines (LUT, Ridge-log, LightGBM, ratio scaling)`，全程在 F 槽執行、零修改程式碼，已同步並推至 `origin/plan-v4`）
-- **執行手冊與總表**：[PLAN_v4_M1_RUNBOOK_2026-12-05.md](docs/PLAN_v4_M1_RUNBOOK_2026-12-05.md)、[summary.md](experiments/plan_v4/m1/summary.md)、[summary.json](experiments/plan_v4/m1/summary.json)
+- **執行手冊與總表**：[PLAN_v4_M1_RUNBOOK_2026-12-05.md](docs/PLAN_v4_M1_RUNBOOK_2026-12-05.md)、[summary.md](experiments/plan_v4/m1/summary.md)、[summary.json](experiments/plan_v4/m1/summary.json)、[M1 基準分析與詳細數值報告](docs/RESULTS_PLAN_v4_M1_BASELINES_ANALYSIS_2026-12-11.md)
 - **Python / 硬體環境**：`F:\ana\envs\nldm-v4\python.exe`（conda `nldm-v4`，GTX 1070 8GB，Ryzen 5 2600X，Windows 32 GB RAM）
 - **GO 驗證結果**：**`M1 SUMMARY PASS`**（1,317 個 runs 全數由已存 `.npz` 預測檔重算 MAE 吻合、無非有限值、**`clipped_predictions = 0`**、所有提交單檔 ≤ `2.11 MB` `< 5 MB`）。
 - **F 槽重要產物留存（請勿刪除，後續 M2 配對檢定與訓練沿用）**：
