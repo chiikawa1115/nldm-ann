@@ -27,6 +27,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from models.mlp_nldm import FeatureConditionedNldm
+from plan_v4_baselines import apply_type_validation_floor
 from plan_v4_metrics import NEAR_ZERO_PS, micro_macro_metrics_v4
 from plan_v4_splits import resolve_split
 
@@ -251,6 +252,61 @@ def _eval_mse(
     return float((total_sq / n).item())
 
 
+def _train_epochs(
+    model: torch.nn.Module,
+    optimizer: torch.optim.Optimizer,
+    x_train_t: torch.Tensor,
+    y_train_t: torch.Tensor,
+    micro_batch: int,
+    epochs: int,
+    x_val_t: torch.Tensor | None = None,
+    y_val_t: torch.Tensor | None = None,
+    patience: int | None = None,
+) -> dict[str, Any]:
+    """Mini-batch MSE training.
+
+    With validation tensors: early stopping on validation MSE (keeps the best state).
+    Without: exactly `epochs` epochs, no selection (E2 refit stage).
+    """
+    criterion = torch.nn.MSELoss()
+    n_train = x_train_t.shape[0]
+    use_val = x_val_t is not None
+    best_val_mse = float("inf")
+    best_epoch = 0
+    best_state: dict[str, torch.Tensor] | None = None
+    no_improve = 0
+    epochs_run = 0
+    for epoch in range(1, epochs + 1):
+        model.train()
+        perm = torch.randperm(n_train, device=x_train_t.device)
+        for start in range(0, n_train, micro_batch):
+            idx = perm[start : start + micro_batch]
+            optimizer.zero_grad(set_to_none=True)
+            pred = model(x_train_t[idx])
+            loss = criterion(pred, y_train_t[idx])
+            loss.backward()
+            optimizer.step()
+        epochs_run = epoch
+        if not use_val:
+            continue
+        val_mse = _eval_mse(model, x_val_t, y_val_t, max(micro_batch, 16384))
+        if val_mse < best_val_mse:
+            best_val_mse = val_mse
+            best_epoch = epoch
+            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+            no_improve = 0
+        else:
+            no_improve += 1
+            if patience is not None and no_improve >= patience:
+                break
+    return {
+        "best_val_mse": best_val_mse,
+        "best_epoch": best_epoch,
+        "best_state": best_state,
+        "epochs_run": epochs_run,
+    }
+
+
 def _parse_types(raw_types: Sequence[str] | None) -> list[str] | None:
     if not raw_types:
         return None
@@ -290,7 +346,19 @@ def run_training(
     max_train_rows: int | None = None,
     vt_onehot: bool = False,
     no_test: bool = False,
+    no_refit: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Train one MLP and evaluate it.
+
+    Locked rules implemented here (EXPERIMENT_PLAN 共用規範):
+      - 小 type 的 validation 保底 (E1/E3/E4): `apply_type_validation_floor`, the same function
+        M1 uses, applied on the full index before type filtering.
+      - E2 refit: stage 1 selects `best_epoch` on the validation VT; stage 2 retrains from the
+        same seed on train + validation (all 3 training VTs) for exactly `best_epoch` epochs,
+        refitting feature normalization and the target transform, and only that model is
+        evaluated on test. Skipped when `no_test` (tuning only reads validation) or when
+        `no_refit` (diagnostics only; not valid for reported E2 results).
+    """
     t0 = time.perf_counter()
     seed_everything(seed)
 
@@ -307,6 +375,11 @@ def run_training(
 
     # Split on the full index before type filtering so table/VT splits match manifests exactly
     labels = resolve_split(index, manifest, seed)
+    is_e2 = manifest["experiment"] == "E2"
+    floored_types: list[str] = []
+    if not is_e2:  # E2 validation is a whole VT: every type has validation rows
+        labels, floored_types = apply_type_validation_floor(index, labels, seed)
+    refit = is_e2 and not no_test and not no_refit
     parsed_types = _parse_types(types)
     if parsed_types is not None:
         type_mask = index["topology_type"].isin(parsed_types).to_numpy()
@@ -353,56 +426,35 @@ def run_training(
     x_val_t = torch.from_numpy(x_val_norm).to(device)
     y_val_t = torch.from_numpy(y_val_norm).unsqueeze(-1).to(device)
 
-    model = FeatureConditionedNldm(
-        in_features=len(selected_cols),
-        hidden_dims=tuple(hidden_dims),
-        out_features=1,
-    ).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
-    criterion = torch.nn.MSELoss()
+    def _new_model() -> tuple[torch.nn.Module, torch.optim.Optimizer]:
+        m = FeatureConditionedNldm(
+            in_features=len(selected_cols),
+            hidden_dims=tuple(hidden_dims),
+            out_features=1,
+        ).to(device)
+        return m, torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=weight_decay)
 
-    n_train = x_train_t.shape[0]
-    best_val_mse = float("inf")
-    best_epoch = 0
-    best_state: dict[str, torch.Tensor] | None = None
-    no_improve = 0
-    epochs_run = 0
+    model, optimizer = _new_model()
 
     if device.type == "cuda":
         torch.cuda.synchronize(device)
     train_t0 = time.perf_counter()
-
-    for epoch in range(1, epochs + 1):
-        model.train()
-        perm = torch.randperm(n_train, device=device)
-        for start in range(0, n_train, micro_batch):
-            idx = perm[start : start + micro_batch]
-            optimizer.zero_grad(set_to_none=True)
-            pred = model(x_train_t[idx])
-            loss = criterion(pred, y_train_t[idx])
-            loss.backward()
-            optimizer.step()
-
-        val_mse = _eval_mse(model, x_val_t, y_val_t, max(micro_batch, 16384))
-        epochs_run = epoch
-        if val_mse < best_val_mse:
-            best_val_mse = val_mse
-            best_epoch = epoch
-            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-            no_improve = 0
-        else:
-            no_improve += 1
-            if no_improve >= patience:
-                break
-
+    stage1 = _train_epochs(
+        model, optimizer, x_train_t, y_train_t, micro_batch, epochs,
+        x_val_t=x_val_t, y_val_t=y_val_t, patience=patience,
+    )
     if device.type == "cuda":
         torch.cuda.synchronize(device)
     train_elapsed = time.perf_counter() - train_t0
+    best_val_mse = stage1["best_val_mse"]
+    best_epoch = stage1["best_epoch"]
+    epochs_run = stage1["epochs_run"]
     sec_per_epoch = train_elapsed / max(epochs_run, 1)
 
-    if select_best == "val" and best_state is not None:
-        model.load_state_dict(best_state)
+    if select_best == "val" and stage1["best_state"] is not None:
+        model.load_state_dict(stage1["best_state"])
 
+    # Stage-1 (selection) metrics: the model chosen on validation, before any refit.
     eval_batch = max(micro_batch, 16384)
     train_pred_z = predict_tensor(model, x_train_t, eval_batch)
     val_pred_z = predict_tensor(model, x_val_t, eval_batch)
@@ -428,6 +480,58 @@ def run_training(
     val_micro, val_macro, _ = micro_macro_metrics_v4(val_frame, floor_ps=NEAR_ZERO_PS)
     train_neg = negative_delay_stats(y_train_raw, train_pred_ps)
     val_neg = negative_delay_stats(y_val_raw, val_pred_ps)
+
+    # E2 refit (EXPERIMENT_PLAN 共用規範「E2 refit」, locked 2026-12-05).
+    refit_section: dict[str, Any] = {"enabled": bool(refit)}
+    if refit:
+        refit_epochs = best_epoch if select_best == "val" else epochs_run
+        if refit_epochs < 1:
+            raise ValueError("E2 refit: stage 1 selected no epoch (validation MSE never finite)")
+        del x_train_t, y_train_t, x_val_t, y_val_t, model, optimizer
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+        x_refit_raw = np.concatenate([x_train_raw, x_val_raw])
+        y_refit_raw = np.concatenate([y_train_raw, y_val_raw])
+        x_mean, x_std = fit_feature_normalization(x_refit_raw)
+        tf = TargetTransform.fit(y_refit_raw, target_transform)
+        y_refit_norm, _ = tf.transform(y_refit_raw)
+        x_refit_t = torch.from_numpy(
+            apply_feature_normalization(x_refit_raw, x_mean, x_std)
+        ).to(device)
+        y_refit_t = torch.from_numpy(y_refit_norm).unsqueeze(-1).to(device)
+
+        seed_everything(seed)  # same initial weights as stage 1, trained from scratch
+        model, optimizer = _new_model()
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        refit_t0 = time.perf_counter()
+        _train_epochs(model, optimizer, x_refit_t, y_refit_t, micro_batch, refit_epochs)
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        refit_elapsed = time.perf_counter() - refit_t0
+
+        refit_pred_ps = tf.inverse_transform(predict_tensor(model, x_refit_t, eval_batch))
+        refit_frame = pd.DataFrame(
+            {
+                "cell_base": index["cell_base"].iloc[np.concatenate([train_idx, val_idx])].to_numpy(),
+                "y_true": y_refit_raw,
+                "y_pred": refit_pred_ps,
+            }
+        )
+        refit_micro, refit_macro, _ = micro_macro_metrics_v4(refit_frame, floor_ps=NEAR_ZERO_PS)
+        refit_section.update(
+            {
+                "epochs": int(refit_epochs),
+                "n_rows": int(len(y_refit_raw)),
+                "vt_classes": sorted(
+                    index["vt_class"].iloc[np.concatenate([train_idx, val_idx])].unique().tolist()
+                ),
+                "train_seconds": round(refit_elapsed, 4),
+                "fit": {"micro": refit_micro, "macro": refit_macro},
+                "target_transform": asdict(tf),
+            }
+        )
+        del x_refit_t, y_refit_t
 
     test_section: dict[str, Any] | None = None
     test_clipped = 0
@@ -474,6 +578,8 @@ def run_training(
             "shifted_log_clipped_rows": val_clipped,
         },
         "test": test_section,
+        "refit": refit_section,
+        "validation_floor_types": floored_types,
         "best_epoch": int(best_epoch),
         "best_val_mse_transformed": float(best_val_mse),
         "epochs_run": int(epochs_run),
@@ -509,6 +615,8 @@ def run_training(
         "sampled_train_row_indices": sampled_train_indices,
         "vt_onehot": bool(vt_onehot),
         "no_test": bool(no_test),
+        "no_refit": bool(no_refit),
+        "refit_train_plus_validation": bool(refit),
         "selected_columns": selected_cols,
         "n_features": len(selected_cols),
         "n_params": int(sum(p.numel() for p in model.parameters())),
@@ -524,6 +632,10 @@ def run_training(
             "target_transform": asdict(tf),
             "selected_columns": selected_cols,
             "hidden_dims": list(hidden_dims),
+            "refit_train_plus_validation": bool(refit),
+            "epochs_trained": int(refit_section.get(
+                "epochs", best_epoch if select_best == "val" else epochs_run
+            )),
         },
         out_dir / "model.pt",
     )
@@ -533,6 +645,7 @@ def run_training(
     summary = (
         f"[DONE] types={parsed_types} tf={target_transform} seed={seed} "
         f"epochs={epochs_run} best_epoch={best_epoch} "
+        f"refit={refit_section.get('epochs', 'off')} floored={len(floored_types)} "
         f"train_micro_R2={train_micro['R2']:.6f} train_micro_MAE={train_micro['MAE']:.4f} "
         f"val_macro_MAE={val_macro['MAE']:.4f} val_macro_P99RE={val_macro['P99RE_pct']:.2f}% "
         f"val_neg_MAE={val_neg['negative_MAE']} (n={val_neg['n_negative']}) "
@@ -563,6 +676,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-train-rows", type=int, default=None)
     p.add_argument("--vt-onehot", action="store_true")
     p.add_argument("--no-test", action="store_true")
+    p.add_argument(
+        "--no-refit",
+        action="store_true",
+        help="E2 only: skip the locked train+validation refit (diagnostics; not for reported results)",
+    )
     return p
 
 
@@ -587,6 +705,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         max_train_rows=args.max_train_rows,
         vt_onehot=args.vt_onehot,
         no_test=args.no_test,
+        no_refit=args.no_refit,
     )
 
 

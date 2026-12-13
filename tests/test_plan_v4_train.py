@@ -254,3 +254,182 @@ def test_val_outliers_do_not_affect_train_normalization_and_no_test_skips_test(
     assert (out_dir / "metrics.json").exists()
     assert (out_dir / "config.json").exists()
     assert config["no_test"] is True
+
+
+# ----------------------------------------------------------------------------- E2 refit / validation floor
+
+
+def _write_cache(tmp_path: Path, rows: list[dict], manifest: dict) -> tuple[Path, str, Path]:
+    groups = _sample_groups()
+    all_cols = (
+        groups["base_other"] + groups["arc"] + groups["ordinal"]
+        + groups["pin_cap"] + groups["pvt"] + groups["vt_onehot"]
+    )
+    index = pd.DataFrame(rows)
+    rng = np.random.default_rng(7)
+    X = rng.normal(size=(len(index), len(all_cols))).astype(np.float32)
+    y = (2.0 * X[:, 0] - 0.5 * X[:, 1] + 10.0).astype(np.float32)
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    stem = "features_synth_refit"
+    np.save(cache_dir / f"{stem}.npy", X)
+    np.save(cache_dir / f"{stem}_target.npy", y)
+    index.to_parquet(cache_dir / f"{stem}_index.parquet", index=False)
+    meta = {"columns": all_cols, "groups": groups, "rows": len(index)}
+    (cache_dir / f"{stem}.json").write_text(json.dumps(meta), encoding="utf-8")
+    manifest_path = tmp_path / f"{manifest['experiment']}_synth.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return cache_dir, stem, manifest_path
+
+
+def _row(cell_base: str, vt: str, corner: str, table_type: str, p_idx: int, topology: str) -> dict:
+    return {
+        "cell_base": cell_base, "vt_class": vt, "corner": corner, "output_pin": "Y",
+        "related_pin": "A", "timing_sense": "negative_unate", "timing_type": "combinational",
+        "when": "", "table_type": table_type, "slew": float(10 + 10 * p_idx),
+        "load": float(1 + p_idx), "family": "INVBUF", "topology_type": topology, "size": 1.0,
+    }
+
+
+def _e2_cache(tmp_path: Path) -> tuple[Path, str, Path]:
+    rows = [
+        _row(f"INVx{s}", vt, corner, tt, p, "INV")
+        for s in (1, 2)
+        for vt in ("SLVT", "LVT", "RVT", "SRAM")
+        for corner in ("FF", "TT", "SS")
+        for tt in ("cell_rise", "cell_fall")
+        for p in range(4)
+    ]
+    manifest = {
+        "schema_version": 1, "experiment": "E2", "mode": "leave_one_vt_out",
+        "dataset_sha256": "synthetic", "heldout_vt": "LVT", "reference_vt": "RVT",
+        "pin_cap_feature": "pin_cap_ref_vt",
+    }
+    return _write_cache(tmp_path, rows, manifest)
+
+
+def _small_kwargs() -> dict:
+    return dict(
+        target_transform="zscore", hidden_dims=[8], lr=1e-2, weight_decay=0.0,
+        micro_batch=16, epochs=6, patience=6, device_str="cpu", select_best="val",
+    )
+
+
+def _spy_train_epochs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    calls: list[dict] = []
+    orig = p4t._train_epochs
+
+    def spy(model, optimizer, x_train_t, y_train_t, micro_batch, epochs, **kw):
+        calls.append({"n_rows": int(x_train_t.shape[0]), "epochs": epochs,
+                      "has_val": kw.get("x_val_t") is not None,
+                      "y_mean": float(y_train_t.mean())})
+        return orig(model, optimizer, x_train_t, y_train_t, micro_batch, epochs, **kw)
+
+    monkeypatch.setattr(p4t, "_train_epochs", spy)
+    return calls
+
+
+def test_e2_refits_on_train_plus_validation_for_best_epoch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_dir, stem, manifest_path = _e2_cache(tmp_path)
+    calls = _spy_train_epochs(monkeypatch)
+    out_dir = tmp_path / "out"
+    metrics, config = run_training(
+        cache_dir=cache_dir, cache_stem=stem, manifest_path=manifest_path, seed=11,
+        out_dir=out_dir, **_small_kwargs(),
+    )
+    # seed 11 -> validation VT SLVT (validation_vt rotates over {SLVT, SRAM})
+    assert len(calls) == 2
+    stage1, stage2 = calls
+    assert stage1["has_val"] and not stage2["has_val"]
+    assert stage1["n_rows"] == metrics["n_train_rows"]
+    assert stage2["n_rows"] == metrics["n_train_rows"] + metrics["n_val_rows"]
+    assert stage2["epochs"] == metrics["best_epoch"] >= 1
+    # Target transform refit on 3 VTs: normalized targets have mean ~0 on the refit set
+    assert abs(stage2["y_mean"]) < 1e-4
+
+    refit = metrics["refit"]
+    assert refit["enabled"] is True
+    assert refit["epochs"] == metrics["best_epoch"]
+    assert refit["n_rows"] == stage2["n_rows"]
+    assert refit["vt_classes"] == ["RVT", "SLVT", "SRAM"]
+    assert metrics["validation_floor_types"] == []
+    assert metrics["test"] is not None and metrics["n_test_rows"] > 0
+    assert config["refit_train_plus_validation"] is True
+
+    # Saved feature normalization is the refit one (train + validation rows)
+    index = pd.read_parquet(cache_dir / f"{stem}_index.parquet")
+    X = np.load(cache_dir / f"{stem}.npy")
+    meta = json.loads((cache_dir / f"{stem}.json").read_text(encoding="utf-8"))
+    cols = [meta["columns"].index(c) for c in config["selected_columns"]]
+    fit_rows = index["vt_class"].isin(["RVT", "SLVT", "SRAM"]).to_numpy()
+    ckpt = p4t.torch.load(out_dir / "model.pt", weights_only=False)
+    np.testing.assert_allclose(
+        ckpt["x_mean"], X[fit_rows][:, cols].astype(np.float64).mean(axis=0), rtol=1e-6, atol=1e-6
+    )
+    assert ckpt["refit_train_plus_validation"] is True
+    assert ckpt["epochs_trained"] == metrics["best_epoch"]
+
+
+@pytest.mark.parametrize("flag", ["no_refit", "no_test"])
+def test_e2_refit_skipped_by_no_refit_or_no_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    cache_dir, stem, manifest_path = _e2_cache(tmp_path)
+    calls = _spy_train_epochs(monkeypatch)
+    metrics, config = run_training(
+        cache_dir=cache_dir, cache_stem=stem, manifest_path=manifest_path, seed=11,
+        out_dir=tmp_path / "out", **{flag: True}, **_small_kwargs(),
+    )
+    assert len(calls) == 1
+    assert metrics["refit"] == {"enabled": False}
+    assert config["refit_train_plus_validation"] is False
+
+
+def test_e1_never_refits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cache_dir, stem, manifest_path = _build_synthetic_cache(tmp_path)
+    calls = _spy_train_epochs(monkeypatch)
+    metrics, _ = run_training(
+        cache_dir=cache_dir, cache_stem=stem, manifest_path=manifest_path, seed=11,
+        out_dir=tmp_path / "out", types=["INV"], **_small_kwargs(),
+    )
+    assert len(calls) == 1
+    assert metrics["refit"] == {"enabled": False}
+
+
+def test_e1_small_type_gets_validation_floor(tmp_path: Path) -> None:
+    from plan_v4_splits import SEEDS
+
+    rows = [
+        _row(f"INVx{s}", vt, corner, tt, p, "INV")
+        for s in (1, 2, 3)
+        for vt in ("SLVT", "LVT", "RVT", "SRAM")
+        for corner in ("FF", "TT", "SS")
+        for tt in ("cell_rise", "cell_fall")
+        for p in range(6)
+    ] + [_row("HB1x1", "RVT", "TT", tt, p, "HB") for tt in ("cell_rise", "cell_fall") for p in range(6)]
+    manifest = {
+        "schema_version": 1, "experiment": "E1", "mode": "random_point",
+        "dataset_sha256": "synthetic", "split_seed": 11, "point_test_ratio": 0.5,
+    }
+    cache_dir, stem, manifest_path = _write_cache(tmp_path, rows, manifest)
+    index = pd.read_parquet(cache_dir / f"{stem}_index.parquet")
+    hb = (index["topology_type"] == "HB").to_numpy()
+    seed = next(
+        (s for s in SEEDS if not (p4t.resolve_split(index, manifest, s)[hb] == "validation").any()),
+        None,
+    )
+    if seed is None:  # pragma: no cover
+        pytest.skip("every seed already picks an HB validation table")
+
+    metrics, _ = run_training(
+        cache_dir=cache_dir, cache_stem=stem, manifest_path=manifest_path, seed=seed,
+        out_dir=tmp_path / "out", types=["HB"], **_small_kwargs(),
+    )
+    assert "HB" in metrics["validation_floor_types"]
+    assert metrics["n_val_rows"] > 0
+    # The floored table's test points stay test
+    assert metrics["n_test_rows"] == int(
+        (p4t.resolve_split(index, manifest, seed)[hb] == "test").sum()
+    )

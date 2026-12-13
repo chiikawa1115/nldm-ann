@@ -127,3 +127,20 @@
 | V-G-S2 | 16 個 corner 可從 open_pdks／volare 產生的 sky130A `libs.ref/sky130_fd_sc_hd/lib/` 取得 NLDM `.lib`；兩個 ccsnoise corner 是否有 NLDM 版 | 外部來源 | 列出實際可取得的 corner 清單 |
 | V-G-S3 | §G-3 列出的寫死 ASAP7 位置完整，沒有漏列 | `src/plan_v4_*.py`、`src/features.py`、`src/arc_features.py`、`scripts/plan_v4_*.py` 搜尋 `ASAP7`／`asap7`／`_75t`／`VT_ORDER`／`7` 等 | 若發現漏列位置，回報檔名與行號 |
 | V-G-S4 | E1 遮罩與 W1 檢查是否假設 7×7 表格 | `src/plan_v4_splits.py`、`scripts/plan_v4_w1.py` | 回報是否寫死格點數 |
+
+## 補充（2026-12-13）：MLP 訓練器的 E2 重訓與 validation 保底（程式驗收）
+
+改動檔案：`src/plan_v4_train.py`、`tests/test_plan_v4_train.py`、`docs/PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md`（S8 補充）。依據：`EXPERIMENT_PLAN.md` 共用規範「E2 refit」與「小 type 的 validation 保底」（皆為 2026-12-05 鎖定）。
+
+| ID | 要驗證的主張 | 看哪裡 | 通過標準 |
+|---|---|---|---|
+| V-T1 | E2 的 test 只用第二段（train＋validation、3 個 VT）模型評估 | `run_training` 的 refit 區塊與 test 區塊 | test 用的 model、`x_mean/x_std`、`tf` 都是第二段的 |
+| V-T2 | 第二段訓練剛好 `best_epoch` 個 epoch，沒有 early stopping，也沒有讀任何 validation 或 test 資料 | `_train_epochs` 呼叫參數 | 相符 |
+| V-T3 | 第二段重新估 normalization 與 target transform，且沒有用到 test 列 | refit 區塊 | 只用 `train_idx ∪ val_idx` |
+| V-T4 | 第二段用同一個 seed 從頭初始化（不是接著第一段的權重訓練） | `seed_everything(seed)` 與 `_new_model()` | 相符 |
+| V-T5 | 和 M1 的重訓方式一致（Ridge 重新標準化；LightGBM 固定 `best_iteration` 輪） | `scripts/plan_v4_m1.py` 368–437 行 | 沒有方法間不對等 |
+| V-T6 | 保底只用在 E1/E3/E4，且在 `--types` 篩選前對整份 index 套用，與 M1 的 `type_split` 相同 | `run_training` 開頭；`plan_v4_m1.py::type_split` | 相符 |
+| V-T7 | 重構後第一段訓練行為不變（RNG 順序、early stopping、best state 載回） | `_train_epochs` 與舊迴圈比較（`git diff`） | 數學上等價；M0 已有結果可重現 |
+| V-T8 | `--no-test` 時不做重訓（調參流程不受影響）；`--no-refit` 只作診斷 | 程式與手冊 | 相符，且手冊明寫 `--no-refit` 不可用於論文結果 |
+| V-T9 | 測試通過 | `python -m pytest -q tests/test_plan_v4_*.py` | 筆電實測 79 passed；請在桌機 `nldm-v4` 環境再跑一次 |
+| V-T10 | 桌機冒煙測試 | 手冊 S8 補充的指令 | `refit` 等於 `best_epoch`、`vt_classes` 為 3 個 VT、test 有值 |

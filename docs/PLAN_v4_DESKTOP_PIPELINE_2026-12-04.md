@@ -222,6 +222,46 @@ python -m pytest tests/test_plan_v4_metrics.py tests/test_cached_pipeline.py::te
 - normalization 只用 train 列的統計量：在 validation 列放入極端值，確認 mean 不受影響。
 - 跑 `--no-test` 時，test 列的預測從未被計算：用 mock 或計數器確認。
 
+#### S8 補充（2026-12-13）：E2 重訓與小 type 的 validation 保底
+
+兩條規則都是 `EXPERIMENT_PLAN.md` 共用規範在 2026-12-05 鎖定的，M1 的 Ridge／LightGBM 已照做，這次補到 MLP 訓練器。manifests 不變。
+
+**1. E2 重訓（refit）**：E2 一律兩段式訓練。
+- 第一段：用 train（2 個 VT）訓練，validation VT 做 early stopping，選出 `best_epoch`。`metrics.json` 的 `train`、`validation` 都是這一段的結果。
+- 第二段：把 train 和 validation 合併（3 個 VT），重新估特徵 normalization 和 target transform，用同一個 seed 從頭訓練剛好 `best_epoch` 個 epoch，不做 early stopping。**test 只用第二段的模型評估**，`model.pt` 存的也是第二段的模型。
+- 第二段的資訊寫在 `metrics.json` 的 `refit`：`enabled`、`epochs`、`n_rows`、`vt_classes`（應為 3 個 VT）、`train_seconds`、`fit`（3 個 VT 上的擬合指標）、`target_transform`。`config.json` 有 `refit_train_plus_validation`。
+- 以下情況會跳過第二段，`refit` 只會寫 `{"enabled": false}`：
+  - 加 `--no-test`：調參只看 validation，不需要重訓。
+  - 加 `--no-refit`：只給診斷用，**不可以用在論文要報的 E2 結果**。
+- E1／E3／E4 不重訓。
+- 時間：E2 每個 run 約是原本的 2–2.5 倍，因為要訓練兩次，第二段資料量多約 50%。
+
+**2. 小 type 的 validation 保底**（E1／E3／E4）：
+- 在 `--types` 篩選之前，先對整份 index 呼叫 `plan_v4_baselines.apply_type_validation_floor`，和 M1 用的是同一個函式。
+- 某個 type 在該 seed 沒抽到任何 validation table 時，從它的訓練 tables 挑一張改成 validation。這種情況只會發生在 `BUFx4f/6f/12f/16f`、`HB1–4`，而且只在部分 seed。挑到的那張表，test 點仍然是 test。
+- 被保底的 types 列在 `metrics.json` 的 `validation_floor_types`。
+- 以前這些 type 在 L1 會因為 validation 是空的而直接報錯，現在可以跑了。其他 type 的切分完全不變，M0 已有結果不受影響。
+
+**新增測試**（同一個檔案）：
+- E2 第二段的列數是 train + validation、epoch 數等於 `best_epoch`。
+- 存下來的 normalization 是用 3 個 VT 估的。
+- `--no-refit`、`--no-test` 會跳過第二段。
+- E1 不重訓。
+- 小 type 會被保底，而且它的 test 列數不變。
+
+**桌機冒煙測試**（約幾分鐘）：
+
+```powershell
+$log = "F:\nldm-ann-work\logs\S8_refit_smoke.log"
+cmd /c "python src/plan_v4_train.py --manifest experiments/plan_v4/manifests/E2_LVT.json --seed 11 --types INV --epochs 30 --patience 5 --device cuda --out F:\nldm-ann-work\smoke\E2_LVT_INV_s11 > $log 2>&1"
+"exit=$LASTEXITCODE"; Get-Content $log -Tail 5
+```
+
+通過條件：
+- log 的 `[DONE]` 行出現 `refit=<數字>`，而且這個數字等於 `best_epoch`。
+- `metrics.json` 的 `refit.vt_classes` 是 `["RVT","SLVT","SRAM"]`。
+- `test.macro.MAE` 有值。
+
 **M0-04 tiny overfit**：
 
 ```powershell
