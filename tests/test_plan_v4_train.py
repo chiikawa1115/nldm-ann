@@ -433,3 +433,57 @@ def test_e1_small_type_gets_validation_floor(tmp_path: Path) -> None:
     assert metrics["n_test_rows"] == int(
         (p4t.resolve_split(index, manifest, seed)[hb] == "test").sum()
     )
+
+
+def _strip_timing(metrics: dict) -> dict:
+    out = json.loads(json.dumps(metrics))
+    for key in ("train_seconds", "sec_per_epoch", "total_seconds"):
+        out.pop(key, None)
+    if isinstance(out.get("refit"), dict):
+        out["refit"].pop("train_seconds", None)
+    return out
+
+
+def test_load_cache_index_projects_minimal_columns_and_preserves_metrics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from plan_v4_data import TABLE_KEY
+
+    # E2: only cell_base, vt_class, topology_type should be loaded
+    e2_dir = tmp_path / "e2"
+    e2_dir.mkdir()
+    cache_dir, stem, manifest_path = _e2_cache(e2_dir)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    index_path = cache_dir / f"{stem}_index.parquet"
+
+    projected_e2 = p4t._load_cache_index(index_path, manifest)
+    assert list(projected_e2.columns) == ["cell_base", "vt_class", "topology_type"]
+
+    # Non-E2 (E1): TABLE_KEY + slew + load + topology_type (excludes family, size)
+    e1_manifest = {"experiment": "E1", "mode": "random_point"}
+    projected_e1 = p4t._load_cache_index(index_path, e1_manifest)
+    assert list(projected_e1.columns) == [*TABLE_KEY, "slew", "load", "topology_type"]
+    assert "family" not in projected_e1.columns
+    assert "size" not in projected_e1.columns
+
+    # Training with projected index must be bit-identical to full-column index loading
+    metrics_projected, _ = run_training(
+        cache_dir=cache_dir,
+        cache_stem=stem,
+        manifest_path=manifest_path,
+        seed=11,
+        out_dir=e2_dir / "out_projected",
+        **_small_kwargs(),
+    )
+
+    monkeypatch.setattr(p4t, "_load_cache_index", lambda path, _manifest: pd.read_parquet(path))
+    metrics_full, _ = run_training(
+        cache_dir=cache_dir,
+        cache_stem=stem,
+        manifest_path=manifest_path,
+        seed=11,
+        out_dir=e2_dir / "out_full",
+        **_small_kwargs(),
+    )
+
+    assert _strip_timing(metrics_projected) == _strip_timing(metrics_full)

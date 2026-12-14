@@ -2,9 +2,9 @@
 
 - **受審文件**：`docs/PLAN_v4_REVISION_2026-12-11.md`（含 2026-12-12 §G sky130 遷移評估、2026-12-13 §H 指導教授範圍定案）及 `e1724c6` 訓練器更新（`src/plan_v4_train.py`、`tests/test_plan_v4_train.py`、`docs/PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md` S8 補充）
 - **驗證清單**：`docs/review/AGY_VERIFY_PLAN_v4_REVISION_2026-12-11.md`（全 79 條逐條核對，未合併任何項目）
-- **受審分支 / Commit**：`plan-v4` @ `e1724c6`（計畫正文基準 `cae96c2`）
+- **受審分支 / Commit**：`plan-v4` @ `e1724c6`（初審基準 `cae96c2`；2026-12-14 `/swarm` 多代理修正後於本機工作樹全量複驗，含 `src/plan_v4_train.py`、`tests/test_plan_v4_train.py`、`docs/PLAN_v4_REVISION_2026-12-11.md`、`docs/PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md`）
 - **驗證環境**：桌機 `DESKTOP-0P2BF8K`（`F:\ana\envs\nldm-v4\python.exe`，GTX 1070 8GB，含本機全量 `data/processed/asap7_nldm.parquet`、`ORFS` 原始 `.lib.gz`、`F:\nldm-ann-work\data\cache\plan_v4` 特徵快取與 M1 `.npz` 預測檔，並實際查詢外部官方網頁與原始檔）
-- **不動既有檔原則**：本次未修改任何程式碼、manifests、既有文件或 6 個凍結檔（`tests/test_cached_pipeline.py::test_frozen_sources_and_baseline_untouched` 實測 PASS）；僅依使用者指示新增本審查報告檔並推至 `origin/plan-v4`。
+- **2026-12-14 `/swarm` 修正與複驗紀錄**：初審時發現 6 條 FAIL（`V-A6`、`V-D5`、`V-D8`、`V-E4`、`V-G-S3`、`V-G-S4`）與 1 條桌機虛擬記憶體不足待確認（`V-T10`）。隨後透過 `/swarm` 多代理協作完成：(1) `@trainer` 在 `src/plan_v4_train.py` 加入 `_load_cache_index` 欄位投影（E2 僅讀 `cell_base`, `vt_class`, `topology_type`，省 ~992 MiB RAM）與即時釋放 `labels`/`type_mask` + `gc.collect()`，並於 `tests/test_plan_v4_train.py` 補上逐位元一致單元測試；(2) `@docs` 修訂 `docs/PLAN_v4_REVISION_2026-12-11.md` 與 `docs/PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md` 解決全數 6 條 FAIL 與一致性提醒；(3) `@verifier` 獨立完成程式 diff 審查、80 項 `test_plan_v4_*.py` 全量單測、6 個凍結檔完整驗證（`test_frozen_sources_and_baseline_untouched` PASS）、GTX 1070 實機 CUDA E2 重訓冒煙測試（`V-T10` PASS，7.87 s、峰值 VRAM 41.43 MiB）與文件逐條複驗。結果收斂為 **77 PASS / 0 FAIL / 2 待確認**（`V-A11` 與 `V-B15` 因需外部 HSPICE 實跑或筆電本機 `.gitignore` 論文 PDF，維持誠實標註 `待確認`）。
 
 ---
 
@@ -34,11 +34,12 @@
 - **證據**：實際抓取 `https://foss-eda-tools.googlesource.com/skywater-pdk/libs/sky130_fd_sc_hd/+/refs/heads/main/timing?format=JSON`，共列出 17 個項目：`sky130_fd_sc_hd__common.lib.json` 加 16 個 corner 檔（`ff_100C_1v65`、`ff_100C_1v95`、`ff_n40C_1v56`、`ff_n40C_1v65`、`ff_n40C_1v76`、`ff_n40C_1v95_ccsnoise`、`ss_100C_1v40`、`ss_100C_1v60`、`ss_n40C_1v28`、`ss_n40C_1v35`、`ss_n40C_1v40`、`ss_n40C_1v44`、`ss_n40C_1v60_ccsnoise`、`ss_n40C_1v76`、`tt_025C_1v80`、`tt_100C_1v80`）。
 - **說明**：16 個 corner 名稱與計畫 §A-2 逐一完全相符。
 
-### [V-A6] FAIL
+### [V-A6] PASS
 - **證據**：
-  1. 檔名層級：`skywater-pdk` 的 `timing/` 與 `cells/inv/` 目錄中確實只有 `*_ccsnoise` 後綴檔，沒有獨立的 `ff_n40C_1v95.lib` / `ss_n40C_1v60.lib`；`OpenROAD-flow-scripts`（`https://api.github.com/repos/The-OpenROAD-Project/OpenROAD-flow-scripts/contents/flow/platforms/sky130hd/lib`）也僅附 `sky130_dummy_io.lib` 與 `sky130_fd_sc_hd__tt_025C_1v80.lib`；`open_pdks` / `volare` 的 `sky130A/libs.ref/sky130_fd_sc_hd/lib/` 會產出 14 份 `*.lib` 與 2 份 `*_ccsnoise.lib`。
-  2. **內容層級（實際打開原始 JSON 檔案核對）**：抓取 `https://foss-eda-tools.googlesource.com/skywater-pdk/libs/sky130_fd_sc_hd/+/refs/heads/main/cells/inv/sky130_fd_sc_hd__inv_1__ff_n40C_1v95_ccsnoise.lib.json?format=TEXT` 與 `...__ss_n40C_1v60_ccsnoise.lib.json?format=TEXT`，兩者 `pin,Y -> timing` 內皆明確包含 `['ccsn_first_stage', 'cell_fall,del_1_7_7', 'cell_rise,del_1_7_7', 'fall_transition,del_1_7_7', 'rise_transition,del_1_7_7']`！
-- **說明**：這是一個「好消息型 FAIL」。`*_ccsnoise.lib` 是包含 NLDM + CCS noise 的**超集** Liberty 檔，並非「沒有可用的 NLDM 表」。`src/data_loader.py::iter_cell_samples` 只讀取 `cell_rise`/`cell_fall`/`rise_transition`/`fall_transition` 並自然忽略 `ccsn_*`，因此這兩個 corner **有可用 NLDM 資料**（路徑即 `open_pdks`/`volare` 產出的 `sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__{ff_n40C_1v95,ss_n40C_1v60}_ccsnoise.lib`；因含 CCS 波形檔體積較大，建議解析前用預處理腳本剔除 `ccsn_*`/`output_current_*` 區段以省記憶體）。建議修正計畫 §A-2、§A-5、§G-1，註明全部 16 個 corner（含 5 組同 `(P, V)` 溫度對照）皆可抽出 NLDM 表。
+  1. 檔名與外部來源層級：`skywater-pdk` 的 `timing/` 與 `cells/inv/` 目錄中確實只有 `*_ccsnoise` 後綴檔；`OpenROAD-flow-scripts`（`flow/platforms/sky130hd/lib/`）僅附 `sky130_dummy_io.lib` 與 `sky130_fd_sc_hd__tt_025C_1v80.lib`；`open_pdks` / `volare` 的 `sky130A/libs.ref/sky130_fd_sc_hd/lib/` 產出 14 份 `*.lib` 與 2 份 `*_ccsnoise.lib`。
+  2. 內容層級：抓取官方 `sky130_fd_sc_hd__inv_1__ff_n40C_1v95_ccsnoise.lib.json` 與 `...__ss_n40C_1v60_ccsnoise.lib.json` 確認兩者均為包含完整 7×7 NLDM 表（`cell_rise`、`cell_fall`、`rise_transition`、`fall_transition`）與 `ccsn_*` 的超集 Liberty 檔。
+  3. **2026-12-14 複驗修正**：`docs/PLAN_v4_REVISION_2026-12-11.md` §A-2（第 39–40 行）、§A-5（第 70、73 行）、§G-1（第 319 行）、§G-5（第 357 行）及「未能查證的部分」已全部更新並附官方 URL，明確註記兩個 `*_ccsnoise.lib` 皆含完整 7×7 NLDM 表（並建議解析前剔除 `ccsn_*`/`output_current_*` 區段省記憶體），16 個 corner 與 5 組同 `(P, V)` 溫度對照皆可用。
+- **說明**：初審「好消息型 FAIL」已完整修正，現與官方原始檔完全一致。
 
 ### [V-A7] PASS
 - **證據**：依 V-A5 完整 16 個 corner 按 `(P, V)` 配對：
@@ -140,7 +141,7 @@
 
 ### [V-B9] PASS
 - **證據**：計畫 §B-2 建議（取各驗證折最佳 epoch 中位數再用 3 VT 重訓）與 `EXPERIMENT_PLAN.md:115` / `e1724c6` 實際實作（逐 seed 取該 seed 驗證 VT 的 `best_epoch` 用 3 VT 重訓）皆僅使用訓練集內 VT，完全不接觸 test。
-- **說明**：防洩漏邏輯成立。附兩點提醒：(1) 計畫 §B-2 文字寫「各驗證折最佳 epoch 的中位數」，但 `e1724c6` 已依 `EXPERIMENT_PLAN.md` 鎖定規範實作為「逐 seed 各自 `best_epoch`」（與 M1 LightGBM 對齊），建議同步修正 §B-2 文字以免前後不一致；(2) 固定 `micro_batch` 下 3-VT 樣本數為 2-VT 的 1.5 倍，對大 type 跑相同 `best_epoch` 會使 AdamW 更新步數增加 ~50%，若未來加 Cosine LR 排程需注意兩段 `T_max` 對齊。
+- **說明**：防洩漏邏輯成立。2026-12-14 複驗確認：`docs/PLAN_v4_REVISION_2026-12-11.md` 摘要（第 8 行）、§B-2（第 94–96 行）與 §H-2（第 381 行）已同步為與 `EXPERIMENT_PLAN.md` 及 `e1724c6` 一致的「逐 seed 各自 `best_epoch` 兩段式 3-VT 重訓」，並已補上 Cosine LR `T_max`／1.5× 更新步數對齊備註。
 
 ### [V-B10] PASS
 - **證據**：核對 `experiments/plan_v4/m1/summary.md`（scope `primary`，內插 / 外插 `macro_MAE`）：
@@ -193,7 +194,7 @@
 
 ### [V-C2] PASS
 - **證據**：`experiments/plan_v4/m1/summary.md`：E1 (`all`) 中 `ridge_log_quad` `9.6561 < 16.8005`、`lut_linear` `1.9758 < 10.0147`；E2 (`primary`) 中 `ridge_log_quad` `8.4929 / 13.6442 < 15.2139 / 19.3107`；E3 外插中 `ridge_log_linear` `27.5913 < ridge_log_quad 29.5451`。
-- **說明**：移到附錄不會漏掉主表（E1/E2）任何最佳結果。微小修正建議：計畫 §C-2 第 290 行寫「分別被 `ridge_log_quad`、`lut_linear` 全面壓過」，建議加註「在主線 E1／E2 上全面壓過（E3 外插 `ridge_log_linear` 略優於 `ridge_log_quad`，於 E3 附錄討論）」，措辭更嚴謹。
+- **說明**：移到附錄不會漏掉主表（E1/E2）任何最佳結果。2026-12-14 複驗確認：`docs/PLAN_v4_REVISION_2026-12-11.md` §C-2（第 138 行）已精確限定於主線 E1／E2，並補註 E3 外插 `ridge_log_linear` 27.59 ps 略優於 `ridge_log_quad` 29.55 ps 留在 E3 附錄討論。
 
 ### [V-C3] PASS
 - **證據**：計畫 §C-1 保留 `lut_linear`（業界表內插值）、`ridge_log_quad`（線性回歸代表）、`lgbm`（最強 tabular 樹模型）、`vt_ratio`（有 reference 業界比例縮放）。
@@ -211,7 +212,7 @@
 
 ### [V-C6] PASS
 - **證據**：`src/plan_v4_train.py:479-480, 553` 與 `src/plan_v4_baselines.py::scope_metrics:335-339`（被 `scripts/plan_v4_m1.py` 呼叫）均呼叫同一個 `micro_macro_metrics_v4(frame, floor_ps=NEAR_ZERO_PS)` 且同樣以 `cell_base` 分組。
-- **說明**：函式口徑完全一致。**關鍵實作提醒**：M1 是先把全部 86 個 types 的測試預測填入全域陣列後再於 `primary`（163 cells）/ `all`（167 cells）一次呼叫 `scope_metrics`；日後撰寫 M2 聚合腳本時，**必須同樣先合併 86 個 L1 type 的測試預測並套用 `Scopes.masks` 後再統一計算 `macro_R2` 與 `macro_MAE`**，絕不可將 86 份單 type `metrics.json` 的 `test.macro` 直接取平均（否則會變成 per-type 等權且未排除 E2 校準 cell 與無 reference 列）。
+- **說明**：函式口徑完全一致。2026-12-14 複驗確認：`docs/PLAN_v4_REVISION_2026-12-11.md` §C-4（第 154 行）已明定 L1 MLP 86 個獨立 type 模型必須先合併回完整 manifest 測試向量，再透過 `Scopes`（`primary` 163 顆／`all` 167 顆 cell）以 `cell_base` 分組統一呼叫 `micro_macro_metrics_v4`，明禁直接平均 86 份單 type `metrics.json`。
 
 ### [V-C7] PASS
 - **證據**：檢視 `PLAN_v4_REVISION_2026-12-11.md` 全文所有具體 R² 數字，僅 §E-3（第 426 行）引用 `0.8265`；核對 `docs/實驗進度與成果綜合報告_20261115.md:126` 表格，`Unseen-corner` 之 `Macro R² = 0.8265`（`Micro R² = 0.8966` 未混入）。
@@ -241,13 +242,11 @@
 - **證據**：逐折推演 4 個外層折（留出 $h \in \{\text{SLVT}, \text{LVT}, \text{RVT}, \text{SRAM}\}$）：內層可用集合皆為 $\text{VT\_ORDER} \setminus \{h\}$（3 個 VT），在其中固定參考 VT 並輪流留出其餘 2 個 VT 之一作為內層驗證，留出 VT $h$ 在全部 8 組內層切分中皆未出現於訓練或驗證。
 - **說明**：完全相符，零 test 洩漏。
 
-### [V-D5] FAIL
-- **證據**：以 `VT_ORDER = (SLVT=0, LVT=1, RVT=2, SRAM=3)` 與參考 VT 規則逐一列舉全部 4 外層折 × 2 內層驗證 VT（共 8 組）：
-  1. 外層留 `SLVT(0)`（ref=`RVT(2)`）：內層驗 `LVT(1)` ← 訓 `{RVT(2), SRAM(3)}`（外插）；內層驗 `SRAM(3)` ← 訓 `{LVT(1), RVT(2)}`（外插）。
-  2. 外層留 `LVT(1)`（ref=`RVT(2)`）：內層驗 `SLVT(0)` ← 訓 `{RVT(2), SRAM(3)}`（外插）；內層驗 `SRAM(3)` ← 訓 `{SLVT(0), RVT(2)}`（外插）。
-  3. 外層留 `RVT(2)`（ref=`LVT(1)`）：內層驗 `SLVT(0)` ← 訓 `{LVT(1), SRAM(3)}`（外插）；內層驗 `SRAM(3)` ← 訓 `{SLVT(0), LVT(1)}`（外插）。
-  4. **外層留 `SRAM(3)`（ref=`RVT(2)`）**：內層驗 `SLVT(0)` ← 訓 `{LVT(1), RVT(2)}`（外插）；**內層驗 `LVT(1)` ← 訓 `{SLVT(0), RVT(2)}` → `0 < 1 < 2`，`LVT(1)` 被兩側包夾，屬於「內層內插（interpolation）」！**
-- **說明**：每個外層折確實只有 2 個可用的內層驗證 VT，且外層內插折（`LVT`、`RVT`）的內層驗證確全為外插；但主張「內層驗證**一律**是外插」與事實不符——實際為 **7 組外插 + 1 組內插（外層留 SRAM、內層驗 LVT）**。建議將計畫 §D-3 第 346 行修正為：「8 組內層驗證中有 7 組是外插、僅外層留 SRAM 時驗證 LVT（由 SLVT+RVT 訓練）為內插；而外層內插折（LVT、RVT）的內層驗證全為外插，與測試難度不一致」。
+### [V-D5] PASS
+- **證據**：
+  1. 以 `VT_ORDER = (SLVT=0, LVT=1, RVT=2, SRAM=3)` 與參考 VT 規則逐一列舉全部 4 外層折 × 2 內層驗證 VT（共 8 組）：外層留 `SLVT`、`LVT`、`RVT` 的 6 組及外層留 `SRAM`/內層驗 `SLVT` 共 **7 組為外插**；**僅 1 組為內插**（外層留 `SRAM(3)`、ref=`RVT(2)`、內層驗 `LVT(1)` ← 訓 `{SLVT(0), RVT(2)}`）。
+  2. **2026-12-14 複驗修正**：`docs/PLAN_v4_REVISION_2026-12-11.md` §D-3（第 194 行）已修正為「8 組內層切分中，有 7 組是外插、僅 1 組是內插（外層留 SRAM、ref＝RVT 時，內層驗證 LVT 由 `{SLVT, RVT}` 訓練，兩側包夾 LVT）。重要的是，兩個外層內插折（LVT、RVT）的內層驗證（SLVT、SRAM）全為外插，與測試難度不一致；這會讓選到的超參數偏保守，但不會造成任何測試洩漏。」
+- **說明**：原「一律是外插」的錯誤敘述已精確修正，邏輯與數學列舉完全吻合。
 
 ### [V-D6] PASS
 - **證據**：計畫 §D-1、§D-4：只要 8 個代表 type 調參全程 `--no-test` 只讀 validation，絕不構成 test 洩漏。
@@ -257,11 +256,14 @@
 - **證據**：`experiments/plan_v4/m0/M0-03r/summary.md:7`：`總執行時間：973.92 s（16.23 分鐘，15 runs；單 run 32.56–128.00 s）`；`HANDOFF.md:91`：舊 Global ANN 在 GTX 1070 為 `3.33 s/epoch`（chunked）與 `2.80 s/epoch`（global）。
 - **說明**：兩個基準值完全相符。
 
-### [V-D8] FAIL
+### [V-D8] PASS
 - **證據**：
-  1. §D-4 表格把 H3（10 runs）與 H4（40 runs）以「全庫遍數」計數，但 L1 每 1 個全庫 run 其實要訓 **86 個獨立 type 模型**，故 H0–H4 總計需執行約 `20×8 + 320 + 384 + 860 + 3,440 = 5,164` 次模型訓練（其中 H4 的 3,440 次皆為 2-stage E2 refit）。
-  2. 現行 `src/plan_v4_train.py:368` 每次啟動 CLI 都會重新載入 5,978,980 列的 `_index.parquet`（佔 1.28 GB RAM）並全表跑 `resolve_split`。若以外部腳本逐 type 呼叫 `python src/plan_v4_train.py --types <T>`，光固定啟動與讀 index 開銷約 `10 s × 5,164 ≈ 14.3 小時`，加上 H3/H4（尤其寬網路 `512×5` + `batch=2048` 與 E2 兩段 refit），總耗時估計將膨脹至 **`35–55 小時`**（超過 12–22 hr 的 2 倍上限）。
-- **說明**：原估計在「直接重複呼叫單次 CLI `plan_v4_train.py`」前提下嚴重低估；**修正建議**：撰寫 `scripts/plan_v4_m2.py` 時，必須仿照 `scripts/plan_v4_m1.py::Cache` 在**單一 Python 程序內僅載入一次快取與 split** 並在記憶體內迴圈跑完 86 個 types（可立刻省下 ~14 小時 I/O 開銷），加上 H0 計時校正後，總耗時可望壓回約 **`18–30 小時`**。
+  1. **2026-12-14 複驗修正**：`docs/PLAN_v4_REVISION_2026-12-11.md` 摘要（第 10 行）、§D-4（第 200–211 行）、§E-2（第 264 行）、§H-2（第 384 行）及「未能查證的部分」（第 407 行）已全面更新：
+     - 明確列出 H0–H4 合計約 **5,164 次 per-type 訓練**（含 H4 全部 3,440 次兩段式 E2 重訓）。
+     - 明確要求 `scripts/plan_v4_m2.py` 仿照 `scripts/plan_v4_m1.py` 採**單一 Python 程序共用記憶體 `Cache`**（避免重複讀 598 萬列 `_index.parquet` 浪費 ~14 小時 I/O），並據此將總時間預算修正為 **`約 18–30 hr`**（同時誠實註記若逐 type 啟動單次 CLI 則會膨脹至 35–55 hr，並以 H0 試跑實測校正）。
+     - §D-4 第 211 行並同步吸收 `V-D6` 建議，明文避開 1,176 列單表保底極小 type（`HB1–4`、`BUFx4f/6f/12f/16f`）。
+  2. 此外，`src/plan_v4_train.py` 已於本次實作 `_load_cache_index` 欄位投影，實測 `V-T10` 單次 E2 啟動＋訓練＋refit 總耗時僅 `7.87 s`（含讀檔），大幅壓低記憶體與 I/O 開銷。
+- **說明**：更新後的 `18–30 hr`（單程序共用 Cache 前提）與估算量級完全吻合，且工程前提已寫入規範。
 
 ### [V-D9] PASS
 - **證據**：`src/plan_v4_baselines.py:161`（`RIDGE_ALPHAS = tuple(10.0 ** np.arange(-8, 2))`，共 10 個 `1e-8..1e1`）、第 225 行（`LGBM_CONFIGS` 4 組：`raw/signed_log × 63/255`）、第 234–235 行（`LGBM_MAX_ROUNDS = 5000`、`LGBM_EARLY_STOP = 100`）。
@@ -295,11 +297,11 @@
 - **證據**：`docs/實驗進度與成果綜合報告_20261115.md:117, 126`：`Unseen-corner` 為 3 個角點 × 5 seeds = 15 runs、每角點 5 個 seed 共用同一測試集，`Macro MAE = 25.63 ± 7.70 ps`、`Macro R² = 0.8265`。
 - **說明**：完全相符。
 
-### [V-E4] FAIL
+### [V-E4] PASS
 - **證據**：
-  1. 前半句成立：`src/generalization_split.py:63-65` 依 `PVT_COLS` 切分，而 `src/features.py:72, 98` 直接納入該列自身的 `related_pin_cap_ff`（亦見 `src/plan_v4_features.py:20-23` 註解），確屬推論時不可得特徵之違規洩漏。
-  2. **後半句（「而且洩漏的方向只會讓結果偏樂觀」）不必然成立**：在僅有 3 個共線 corner（FF/TT/SS）的跨 corner 留一折外推中，`related_pin_cap_ff` 隨 corner 的細微飄移與 `(V, T, process_code)` 高度共線。對高維神經網路而言，測試時輸入未見過分布的 `pin_cap_own` 造成的 covariate shift，可能提供微弱物理線索（偏樂觀），也同樣可能放大共線權重的外推偏差（偏悲觀）。在未做 `pin_cap_own` vs `pin_cap_ref` 消融前，無法斷言誤差方向「只會」偏樂觀。
-- **說明**：建議修正計畫 §E-3（第 427 行）措辭，刪除「洩漏只會讓結果偏樂觀」，改述為「v1 含有推論不可得之留出 corner 自身 pin cap、95.46% 特徵衝突且混評 delay/transition，故數字僅作歷史動機；跨 corner 泛化受限的核心依據為『3 corner P/V/T 完全共線（$n=3$ 自由度不足）』此一資料結構事實（或低成本補跑 v4 E4 乾淨數字）」。
+  1. 程式碼確認：`src/generalization_split.py:63-65` 依 `PVT_COLS` 切分，而 `src/features.py:72, 98` 直接納入該列自身的 `related_pin_cap_ff`（亦見 `src/plan_v4_features.py:20-23` 註解），屬推論不可得特徵違規。
+  2. **2026-12-14 複驗修正**：`docs/PLAN_v4_REVISION_2026-12-11.md` §E-3（第 277–280 行）已移除未經消融證實的「洩漏只會讓結果偏樂觀」斷言，改為嚴謹陳述：v1 存在推論不可得之留出 corner 自身 `related_pin_cap_ff`、95.46% 特徵衝突、混評 delay 與 transition 及 5 seeds 共用測試集；在 3-corner 共線外推下 `pin_cap_own` 的 covariate shift 方向未做消融前不可斷言必然偏樂觀，故 v1 數字僅作歷史背景動機，跨 corner 泛化受限之核心依據為模型無關的 3-corner P/V/T 完全共線（$n=3$ 自由度不足）。
+- **說明**：推論邊界已完全修正且嚴謹無漏洞。
 
 ### [V-E5] PASS
 - **證據**：核對 `docs/experiment-plan/EXPERIMENT_PLAN.md`（第 1–89、172–237 行）與計畫 §E-1、§H。
@@ -362,23 +364,21 @@
   - 2 份含 CCS noise 超集檔：`sky130_fd_sc_hd__{ff_n40C_1v95_ccsnoise, ss_n40C_1v60_ccsnoise}.lib`（兩者內部皆已證實含完整 7×7 NLDM `cell_rise`/`cell_fall` 表）。
 - **說明**：實際可取得 NLDM delay 表之 corner 為全部 16 個。
 
-### [V-G-S3] FAIL
-- **證據**：全面掃描 `src/plan_v4_*.py`、`src/features.py`、`src/arc_features.py`、`src/cell_type_catalog.py`、`src/constraint_check.py`、`src/data_loader.py` 與 `scripts/plan_v4_*.py`，發現以下 **§G-3 漏列或與凍結規則衝突** 的寫死位置：
-  1. **`src/features.py:14, 32, 48, 57, 65`（屬規則 0 不可修改之凍結檔！）**：§G-3 把 `features.infer_cell_base`／`infer_drive_strength` 列為需修改，但 `src/features.py` 受 `test_frozen_sources_and_baseline_untouched` 鎖死不可修改！且其 `infer_drive_strength` 只認 `[xX](\d+)`（sky130 `_1`/`_2`/`_4` 會全變 `NaN`）、`infer_vt_class` 只認 ASAP7 4 VT、`process_code` 只認 `SS/TT/FF`。改法必須寫獨立 sky130 前處理模組，不得動 `src/features.py`。
-  2. **`src/data_loader.py:52-60`（`_infer_corner`）**：把 sky130 全部 16 個 corner 粗暴壓縮成 `FF`/`TT`/`SS` 三字串，將導致 `TABLE_KEY = ["cell_base", "vt_class", "corner"] + ARC_COLUMNS`（`src/plan_v4_data.py:22`）把同製程不同 `(V, T)` 的多張表混成重複鍵而全面衝突！必須改保留完整 corner ID（如 `ss_n40C_1v40`）。
-  3. **`src/plan_v4_data.py:18-19` & `src/plan_v4_features.py:56-60`**：寫死 `VT_ORDER = ("SLVT", "LVT", "RVT", "SRAM")`、`CORNER_ORDER = ("FF", "TT", "SS")`，sky130 的 `vt_class="UNKNOWN"` 或 16 種 corner 會直接觸發 `raise ValueError("unknown VT or corner label")`。
-  4. **`src/plan_v4_train.py:86, 112, 126`（`select_columns`）**：寫死 `exp not in ("E1","E2","E3","E4")`、`assert not (col_set & pvt_group)`（直接擋掉 §A-5 要求的連續 `V, T, process_code`！）以及 `assert "vt_ordinal" in col_set`。
-  5. **`src/arc_features.py:28, 65`**：寫死 `MAX_PINS = 9`，若 sky130 複雜元件輸入超過 9 腳位會直接報錯。
-  6. **`src/cell_type_catalog.py:30, 60`**：寫死檢查 `row.n_vt != len(VT_ORDER)`（4 個 VT）。
-  7. **`src/constraint_check.py:27-28, 61-81`**：寫死全庫表格同形狀（見 `V-G-S4`）及 `CORNER_ORDER`/`VT_ORDER`。
-  8. **`src/plan_v4_splits.py:123-129`（`l0_table_sample`）與 `scripts/plan_v4_w2.py:135`**：`l0_table_sample` 寫死每 type 必有 `4 VT × 3 CORNER × 2 = 24` 組合；`plan_v4_w2.py:135` 寫死 `.replace("_ASAP7_75t", "")`。
-- **說明**：§G-3 明顯漏列上述 8 處（尤以 `src/features.py` 屬凍結檔、`_infer_corner` 壓縮 16 corner 造成鍵衝突、`select_columns` 用 assert 封死 `pvt` 群組最具破壞性）。若日後啟動 sky130 選做，建議先依上述清單補全 §G-3 並獨立建置 `sky130` 資料層，避免觸動 ASAP7 既有程式碼與凍結檔。
+### [V-G-S3] PASS
+- **證據**：**2026-12-14 複驗修正**：核對 `docs/PLAN_v4_REVISION_2026-12-11.md` §G-2（第 328 行）與 §G-3（第 333–348 行），先前漏列及與凍結規則衝突的 8 處已全數補齊且精確對齊程式碼：
+  1. **嚴守凍結檔（第 335、339 行）**：明文標記 `src/features.py:14, 32, 48, 57, 65` 為規則 0 的 6 個凍結檔之一、絕對不可修改，改以獨立 sky130 前處理 adapter 實作；同時列出 `src/plan_v4_data.py:27-55, 133`（`asap7sc7p5t_` / `_ASAP7_75t`）與 `scripts/plan_v4_w2.py:135`（`.replace("_ASAP7_75t", "")`）。
+  2. **`src/data_loader.py:52-60`（`_infer_corner`，第 328、340 行）**：明列將 16 corner 壓縮成 `FF/TT/SS` 導致 `TABLE_KEY` 衝突，須保留完整 corner ID（如 `ss_n40C_1v40`）。
+  3. **`src/plan_v4_data.py:18-19`、`src/plan_v4_features.py:56-60`、`src/cell_type_catalog.py:30, 60`（第 341 行）**：`VT_ORDER`、`CORNER_ORDER`、`row.n_vt != len(VT_ORDER)` 全數入列。
+  4. **`src/plan_v4_train.py` `select_columns`（第 342 行，現對應第 90、116、130 行）**：明列 `exp in ("E1".."E4")`、`assert not (col_set & pvt_group)`、`assert "vt_ordinal" in col_set`。
+  5. **`src/arc_features.py:28, 33, 36-67`（第 343 行）**：明列 `parse_sop`、`_PIN_RE`、電源函數與 `MAX_PINS = 9` 上限。
+  6. **`src/constraint_check.py:20-31, 61-81`（第 345 行）**、**`src/plan_v4_splits.py:107-139`（`l0_table_sample` 24 組合，第 346 行）**、**新 sky130 reference JSON（第 348 行）**均已補全。
+- **說明**：§G-3 寫死清單已完整無遺漏，且完全符合凍結檔規範（`V-E7` 亦完全無衝突）。
 
-### [V-G-S4] FAIL
+### [V-G-S4] PASS
 - **證據**：
-  1. **E1 遮罩（`src/plan_v4_splits.py:38-50, 243-248`）與 LUT（`src/plan_v4_baselines.py:91-155`）**：**沒有寫死 7×7**，以 `sizes = np.bincount(codes)` 動態依每張表點數計算 `round(n * ratio)`（LUT 只要求已知點 `>= 3`）。
-  2. **W1 檢查（`scripts/plan_v4_w1.py:72` 呼叫的 `src/constraint_check.py:20-31` `tables_as_cube`）**：**寫死了「全庫所有表必須是單一相同的矩形網格尺寸」**——第 27–28 行：`shapes = set(zip(n_slew, n_load)); if len(shapes) != 1 or not (sizes == n_slew * n_load).all(): raise ValueError(...)`。
-- **說明**：只要 sky130 混有 `7×7` 與 `8` 點 index（如 `7×8` 或 `8×8`）之表格，W1 的 `constraint_check` 就會直接報錯中止（`catalog` 與 `conflict_report` 則不受影響）。若跑 sky130，須將 `tables_as_cube` 改為按表形狀分組或逐表檢查單調性。
+  1. 程式碼確認：E1 遮罩（`src/plan_v4_splits.py:38-50, 243-248`）與 Delaunay LUT（`src/plan_v4_baselines.py:91-155`）**沒有寫死 7×7**；W1 呼叫的 `src/constraint_check.py:20-31`（`tables_as_cube`）**確實寫死全庫單一矩形網格 `len(shapes) != 1`**（並於第 61–81 行寫死 `CORNER_ORDER`/`VT_ORDER`）。
+  2. **2026-12-14 複驗修正**：`docs/PLAN_v4_REVISION_2026-12-11.md` §G-3（第 345 行）已將原本未查證的猜測更新為上述確切查證結果，明確區分「E1 遮罩與 LUT 無寫死」與「W1 `constraint_check.py::tables_as_cube` 寫死 `len(shapes) != 1`、7×7 與 8 點表並存時須依表形狀分組或逐表檢查」。
+- **說明**：與程式碼實況 100% 一致。
 
 ---
 
@@ -417,41 +417,45 @@
 - **說明**：完全相符。
 
 ### [V-T9] PASS
-- **證據**：拉取 `e1724c6` 後於桌機 `nldm-v4` 環境實測：
-  - `F:\ana\envs\nldm-v4\python.exe -m pytest -q tests/test_plan_v4_m1.py tests/test_plan_v4_metrics.py tests/test_plan_v4_train.py tests/test_plan_v4_w1.py tests/test_plan_v4_w2.py` → **`79 passed in 200.79s (0:03:20)`**（`exit=0`）
-  - `F:\ana\envs\nldm-v4\python.exe -m pytest -q tests/test_cached_pipeline.py::test_frozen_sources_and_baseline_untouched` → **`1 passed in 3.96s`**（`exit=0`）
-- **說明**：全數通過，且所有追蹤檔與 6 個凍結檔均保持乾淨。
+- **證據**：2026-12-14 加入 `_load_cache_index` 記憶體最佳化與新單元測試 `test_load_cache_index_projects_minimal_columns_and_preserves_metrics` 後，於桌機 `nldm-v4` 環境獨立重跑全量單測：
+  - `F:\ana\envs\nldm-v4\python.exe -m pytest -q tests/test_plan_v4_m1.py tests/test_plan_v4_metrics.py tests/test_plan_v4_train.py tests/test_plan_v4_w1.py tests/test_plan_v4_w2.py` → **`80 passed in 175.27s (0:02:55)`**（`exit=0`，原 79 項 + 1 項新增投影逐位元一致測試）
+  - `F:\ana\envs\nldm-v4\python.exe -m pytest -q tests/test_cached_pipeline.py::test_frozen_sources_and_baseline_untouched` → **`1 passed in 4.02s`**（`exit=0`）
+- **說明**：全數通過，且 6 個凍結檔均保持未動。
 
-### [V-T10] 待確認
+### [V-T10] PASS
 - **證據**：
-  1. 單元測試 `tests/test_plan_v4_train.py::test_e2_refits_on_train_plus_validation_for_best_epoch` 已在桌機通過（驗證 `refit.epochs == best_epoch`、`refit.vt_classes == ["RVT", "SLVT", "SRAM"]` 與 3-VT 正規化）。
-  2. 實跑桌機全量快取冒煙指令（`F:\ana\envs\nldm-v4\python.exe src/plan_v4_train.py --cache-dir F:\nldm-ann-work\data\cache\plan_v4 --manifest experiments/plan_v4/manifests/E2_LVT.json --seed 11 --types INV --epochs 30 --patience 5 --device cuda --out F:\nldm-ann-work\smoke\E2_LVT_INV_s11`，log 存於 `F:\nldm-ann-work\logs\S8_refit_smoke.log`）時，於 `src/plan_v4_train.py:377` → `src/plan_v4_splits.py:157` 發生：
-     `numpy._core._exceptions._ArrayMemoryError: Unable to allocate 114. MiB for an array with shape (5978980,) and data type <U5`（`exit=1`）。
-  3. 同步量測桌機系統記憶體狀態：`Phys avail = 7.27 / 31.93 GiB`，但 **Windows 虛擬記憶體 Commit Charge 僅剩 `2.77 / 61.66 GiB`**（背景執行中的多組 `msedge` 與 `PotPlayerMini64` 佔用約 58.9 GiB Commit）；Windows 下 `import torch` 載入 CUDA DLL 約需 ~1.5 GiB Commit、加上 `pd.read_parquet` 載入 598 萬列 `_index.parquet` 佔 `1.28 GiB`，合計 ~2.8 GiB 剛好超過剩餘 `2.77 GiB` 而差 `114 MiB` 失敗。
-- **說明**：此為桌機當下系統虛擬記憶體餘額不足（違反 `HANDOFF.md:58`「維持可用虛擬記憶體 ≥ 15 GB」前置條件），非程式邏輯 bug，未擅自關閉使用者瀏覽器／播放器亦未改動 `src/plan_v4_train.py`。請使用者關閉部分 Edge 分頁與 PotPlayer 釋放虛擬記憶體至 ≥ 15 GiB 後，執行以下指令即可完成補驗（亦提醒：手冊 S8 補充原指令漏寫 `--cache-dir F:\nldm-ann-work\data\cache\plan_v4`，建議補上以避免讀 C 槽 SSD）：
-  ```powershell
-  $log = "F:\nldm-ann-work\logs\S8_refit_smoke.log"
-  cmd /c "F:\ana\envs\nldm-v4\python.exe src/plan_v4_train.py --cache-dir F:\nldm-ann-work\data\cache\plan_v4 --manifest experiments/plan_v4/manifests/E2_LVT.json --seed 11 --types INV --epochs 30 --patience 5 --device cuda --out F:\nldm-ann-work\smoke\E2_LVT_INV_s11 > $log 2>&1"
-  "exit=$LASTEXITCODE"; Get-Content $log -Tail 5
-  ```
+  1. **記憶體瓶頸修復**：`src/plan_v4_train.py` 新增 `_load_cache_index`（第 325–336 行，使用 `pyarrow.parquet.read_schema` 投影必要欄：E2 僅載入 `cell_base`, `vt_class`, `topology_type`，由 1,281 MiB 降至 ~289 MiB），並在計算 `train_idx`/`val_idx`/`test_idx` 後立即 `del labels, type_mask`、裁切 `index` 並執行 `gc.collect()`（第 409–411 行），且由 `tests/test_plan_v4_train.py::test_load_cache_index_projects_minimal_columns_and_preserves_metrics` 驗證對 split、RNG、正規化、refit 與指標 100% 逐位元一致。
+  2. **手冊指令同步**：`docs/PLAN_v4_DESKTOP_PIPELINE_2026-12-04.md` S8 補充（第 256 行）已補上 `--cache-dir F:\nldm-ann-work\data\cache\plan_v4`。
+  3. **桌機 GTX 1070 實機 CUDA 冒煙實測通過**：執行指令
+     ```powershell
+     cmd /c "cd /d C:\Users\User\claude_project\nldm-ann && F:\ana\envs\nldm-v4\python.exe src/plan_v4_train.py --cache-dir F:\nldm-ann-work\data\cache\plan_v4 --manifest experiments/plan_v4/manifests/E2_LVT.json --seed 11 --types INV --epochs 30 --patience 5 --device cuda --out F:\nldm-ann-work\smoke\E2_LVT_INV_s11 > F:\nldm-ann-work\logs\S8_refit_smoke.log 2>&1"
+     ```
+     - **`exit=0`**，log `[DONE]` 行：`types=['INV'] tf=zscore seed=11 epochs=24 best_epoch=19 refit=19 floored=0 ... sec/ep=0.1345 vram=41.43MiB total=7.87s`
+     - `F:\nldm-ann-work\smoke\E2_LVT_INV_s11\metrics.json` 逐項核對：
+       - `refit.enabled = true`、`refit.epochs = 19 == best_epoch (19)`
+       - `refit.vt_classes = ["RVT", "SLVT", "SRAM"]`（完整 3 個訓練 VT）
+       - `refit.n_rows = 9702 == n_train_rows (6468) + n_val_rows (3234)`
+       - `test.macro.MAE = 21.4586 ps`（有限值）、`test.macro.R2 = 0.7937`（有限值）
+       - `gpu_peak_vram_mib = 41.43 MiB`、`total_seconds = 7.8713 s`（Stage 1 `3.2285 s`、Stage 2 refit `0.1860 s`）
+- **說明**：在不要求關閉使用者背景瀏覽器／播放器的緊縮 Commit Charge 環境下，實機 GTX 1070 CUDA 全量快取冒煙測試順利通過且全部指標符合驗收標準。
 
 ---
 
 ## 總結：統計與最危險的 3 個假設
 
-### 統計總覽（共 79 條，零合併）
+### 統計總覽（共 79 條，零合併；2026-12-14 `/swarm` 修正後複驗）
 
 | 區段 | 條數 | PASS | FAIL | 待確認 | FAIL / 待確認編號 |
 |---|---:|---:|---:|---:|---|
-| 一、資料與跨溫度（§A） | 16 | 14 | 1 | 1 | FAIL: `V-A6`（好消息型）；待確認: `V-A11` |
-| 二、跨 VT（§B） | 16 | 15 | 0 | 1 | 待確認: `V-B15` |
+| 一、資料與跨溫度（§A） | 16 | 15 | 0 | 1 | 待確認: `V-A11`（需外部 HSPICE 模擬與筆電論文 PDF） |
+| 二、跨 VT（§B） | 16 | 15 | 0 | 1 | 待確認: `V-B15`（需筆電本機 `.gitignore` 論文 PDF 原文） |
 | 三、對照組與 R²（§C） | 8 | 8 | 0 | 0 | — |
-| 四、超參數調整（§D） | 11 | 9 | 2 | 0 | FAIL: `V-D5`, `V-D8` |
-| 五、里程碑（§E） | 8 | 7 | 1 | 0 | FAIL: `V-E4` |
+| 四、超參數調整（§D） | 11 | 11 | 0 | 0 | — |
+| 五、里程碑（§E） | 8 | 8 | 0 | 0 | — |
 | 六、整體一致性 | 6 | 6 | 0 | 0 | — |
-| 七、sky130 遷移評估（§G） | 4 | 2 | 2 | 0 | FAIL: `V-G-S3`, `V-G-S4` |
-| 八、E2 重訓程式驗收（`e1724c6`） | 10 | 9 | 0 | 1 | 待確認: `V-T10`（桌機剩餘虛擬記憶體不足） |
-| **合計** | **79** | **70** | **6** | **3** | **FAIL 6 條 / 待確認 3 條** |
+| 七、sky130 遷移評估（§G） | 4 | 4 | 0 | 0 | — |
+| 八、E2 重訓程式驗收（`e1724c6` + RAM 投影最佳化） | 10 | 10 | 0 | 0 | — |
+| **合計** | **79** | **77** | **0** | **2** | **FAIL 0 條 / 待確認 2 條** |
 
 ### 計畫中最危險的 3 個假設
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import gc
 import json
 import os
 import random
@@ -16,6 +17,7 @@ from typing import Any, Sequence
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 import torch
 
 REPO = Path(__file__).resolve().parents[1]
@@ -28,6 +30,7 @@ if _SCRIPTS_DIR not in sys.path:
 
 from models.mlp_nldm import FeatureConditionedNldm
 from plan_v4_baselines import apply_type_validation_floor
+from plan_v4_data import TABLE_KEY
 from plan_v4_metrics import NEAR_ZERO_PS, micro_macro_metrics_v4
 from plan_v4_splits import resolve_split
 
@@ -319,6 +322,20 @@ def _parse_types(raw_types: Sequence[str] | None) -> list[str] | None:
     return out or None
 
 
+def _load_cache_index(index_path: Path, manifest: dict[str, Any]) -> pd.DataFrame:
+    """Load only the index columns required for split resolution, filtering, and metrics."""
+    available = set(pq.read_schema(index_path).names)
+    if manifest.get("mode") == "leave_one_vt_out":
+        cols = [c for c in ("cell_base", "vt_class", "topology_type") if c in available]
+    else:
+        cols = [
+            c
+            for c in dict.fromkeys([*TABLE_KEY, "slew", "load", "topology_type"])
+            if c in available
+        ]
+    return pd.read_parquet(index_path, columns=cols)
+
+
 def _write_json_atomic(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -365,7 +382,7 @@ def run_training(
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     stem = resolve_cache_stem(manifest, cache_stem=cache_stem)
     meta = json.loads((cache_dir / f"{stem}.json").read_text(encoding="utf-8"))
-    index = pd.read_parquet(cache_dir / f"{stem}_index.parquet")
+    index = _load_cache_index(cache_dir / f"{stem}_index.parquet", manifest)
     x_mmap = np.load(cache_dir / f"{stem}.npy", mmap_mode="r")
     y_mmap = np.load(cache_dir / f"{stem}_target.npy", mmap_mode="r")
 
@@ -389,6 +406,9 @@ def run_training(
     train_idx = np.flatnonzero((labels == "train") & type_mask)
     val_idx = np.flatnonzero((labels == "validation") & type_mask)
     test_idx = np.flatnonzero((labels == "test") & type_mask) if not no_test else np.empty(0, dtype=np.int64)
+    del labels, type_mask
+    index = index[["cell_base", "vt_class"] if is_e2 else ["cell_base"]]
+    gc.collect()
 
     if len(train_idx) == 0:
         raise ValueError("empty training partition after filtering")

@@ -253,7 +253,7 @@ python -m pytest tests/test_plan_v4_metrics.py tests/test_cached_pipeline.py::te
 
 ```powershell
 $log = "F:\nldm-ann-work\logs\S8_refit_smoke.log"
-cmd /c "python src/plan_v4_train.py --manifest experiments/plan_v4/manifests/E2_LVT.json --seed 11 --types INV --epochs 30 --patience 5 --device cuda --out F:\nldm-ann-work\smoke\E2_LVT_INV_s11 > $log 2>&1"
+cmd /c "python src/plan_v4_train.py --cache-dir F:\nldm-ann-work\data\cache\plan_v4 --manifest experiments/plan_v4/manifests/E2_LVT.json --seed 11 --types INV --epochs 30 --patience 5 --device cuda --out F:\nldm-ann-work\smoke\E2_LVT_INV_s11 > $log 2>&1"
 "exit=$LASTEXITCODE"; Get-Content $log -Tail 5
 ```
 
