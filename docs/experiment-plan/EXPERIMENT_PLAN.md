@@ -8,7 +8,30 @@
 
 ---
 
-## 2026-12-17 規格修訂（擬定，待使用者審閱後生效）
+## 2026-12-17 專班範圍與時程（使用者確認；凌駕下方 S1–S15 中較重的部分）
+
+使用者為專班碩士，要求實驗 4–5 個月內收斂、再留 4 個月寫作與口試。**嚴謹度以專班論文為準**，下方 S5（cell 層 bootstrap＋Holm）、S12–S14（REF-T3 巢狀、REF-T2、15–20 組 HPO）降為**選做**，不阻擋主線。仍須保持：無資料洩漏、留出 VT 未被偷看、對手公平、結果可重現。
+
+**核心範圍**：ASAP7 跨 VT（E2；內插 LVT／RVT、外插 SLVT／SRAM）。對手 5 個：L1 MLP、`vt_ratio`、`ridge_log_quad`、Ridge+（LIBMixer 式，S15）、`k=1` 照抄 reference。輔助：E1 一次。統計：逐折 macro MAE、P99RE、5 seeds 的 mean ± SD，不做假設檢定。已鎖定：δ=10%、逐 seed refit、MLP 存測試預測、HPO 不經 E1 預篩。
+
+**不做／選做**：E3、Block 3–5（物理約束、Conformal、OpenSTA 驗證）、sky130、L0／L2、REF-T2／REF-T3、M1-07 oracle、完整巢狀 HPO。
+
+**Ridge+（M1-05）縮小版**：只跑 E2，Tier 2（有 reference、零校準），CPU 確定性不需 seed；做法依 LIBMixer（log 正規化＋reference 殘差）；實作前先對照 PDF 公式；reference 用 RVT（RVT 被留出時用 LVT）；範圍同 `vt_ratio`（primary 163 cells）。備援：若對照後過於複雜，退回只放 `k=1` 與 `ridge_log_quad`，論文說明 LIBMixer 式 Ridge+ 列未來工作。預估 1～1.5 週。
+
+| 月份 | 內容 | 驗收 |
+|---|---|---|
+| 1（2026-12 底～2027-01） | 處理 agy 驗證結果；M1-06；M1-05 Ridge+；M2-00；H0 計時試跑（含最大 type） | 基準表齊全，MLP 可同口徑比較 |
+| 2（01～02） | M2-02、M2-05：L1 MLP 預設設定，E1＋E2，5 seeds | 第一版主表 |
+| 3（02～03） | M2-10 小規模 HPO（5～8 組，E2 內層選） | **關卡**：MLP 對 `vt_ratio` 結果出來；沒贏就依 S10 敘事誠實寫成「在什麼條件下贏、輸」，不延長實驗 |
+| 4（03～04） | M5-01 分析：family／corner／內插外插／最差 type | 圖表與結論素材 |
+| 5（04～05） | 緩衝與重跑；M5-02 凍結結果與程式（git tag） | 結果凍結 |
+| 6–9（05～09） | 論文寫作、口試簡報、老師審稿 | 定稿與口試 |
+
+風險：桌機 GPU 時間（H0 後確認）；題目措辭與 Block 3–5 降級最好在第 1 個月底與老師確認。
+
+---
+
+## 2026-12-17 規格修訂（擬定；其中較重的項目已被上方專班範圍降為選做）
 
 > 來源：2026-12-16 Opus 摘要＋Fable 三份唯讀審查（`docs/review/FABLE_REVIEW_E2_DESIGN_2026-12-16.md`、`FABLE_REVIEW_CODE_METRICS_2026-12-16.md`、`FABLE_REVIEW_THESIS_STATS_LIT_2026-12-16.md`）。以下規格都在任何 M2 結果產生之前寫下；**使用者審閱 diff 並確認後才算鎖定**，確認前不得據以跑 M2 的正式結果。
 >
