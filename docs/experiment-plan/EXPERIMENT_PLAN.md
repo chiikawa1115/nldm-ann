@@ -8,6 +8,30 @@
 
 ---
 
+## 2026-12-17 規格修訂（擬定，待使用者審閱後生效）
+
+> 來源：2026-12-16 Opus 摘要＋Fable 三份唯讀審查（`docs/review/FABLE_REVIEW_E2_DESIGN_2026-12-16.md`、`FABLE_REVIEW_CODE_METRICS_2026-12-16.md`、`FABLE_REVIEW_THESIS_STATS_LIT_2026-12-16.md`）。以下規格都在任何 M2 結果產生之前寫下；**使用者審閱 diff 並確認後才算鎖定**，確認前不得據以跑 M2 的正式結果。
+>
+> **本檔下方的 Claim Map、Storyline、Block 3–5（硬約束、conformal、OpenSTA）仍是 2026-12-03 版**。2026-12-13 老師定案後，優先序以 `PLAN_v4_REVISION_2026-12-11.md` §H 為準（ASAP7 跨 VT 為唯一必做主軸）。Block 3–5 是否仍列 MUST-RUN、C1 的主張措辭是否改以 E2 為主軸，**尚未決定**，待使用者與老師確認，本次不改。
+
+| # | 規格 | 內容 | 取代／補充 | 狀態 |
+|---|---|---|---|---|
+| S1 | macro 的平均單位 | 一律以 `cell_base` 等權；E2 主表 scope 為 `primary`（163 cells、reference 有對應的列），`all`（167 cells）另報。L1 由 86 個 type 的測試預測合併回完整測試向量後再算（REV §C-4 聚合規則）。E2 先在「同一驗證 VT 的 seeds」內平均，再對兩個驗證 VT **等權**，再對同 regime 的 folds 平均；四折分列，內插／外插再各給平均。type 等權只放穩健性附表。 | 補充共用規範；M1 `summarize` 的 3:2 加權保留，另附等權表（`summarize_e2_equal_valvt`） | 擬定 |
+| S2 | E2 的 SD 意義 | E2 表中 `macro_MAE_sd` 是兩個驗證 VT 結果之間的差異，不是 seed 變異；不得與 MLP 的 seed SD 並列比較。 | 補充 M1 summary | 擬定（summary 已加註） |
+| S3 | 「調參前」預設設定 | 鎖定 M0-03r 收斂組：`hidden_dims=128-128-64`、`lr=1e-3`、`weight_decay=1e-5`、`epochs=3000`、`patience=150`、`micro_batch=1024`、`zscore`。收斂規則：stage 1 必須提前停止（`epochs_run < epochs`）；`stage1_hit_epoch_cap=true` 的 run 不得當作收斂結果報告。對照表分兩欄：「訓練量」與「超參數」。 | 取代 REV §D-1 第 2 點的 `micro_batch=8192`、`patience=20`（該組在 M0-03 判定未收斂：14/15 run 的 best_epoch 為 193–200） | 擬定 |
+| S4 | Tier 命名 | Tier 1 稱「推論時不輸入 reference 表」（同 cell 在其他訓練 VT 的表仍在訓練集內，不是「沒看過 cell」）。M2-REF 事前拆為 `REF-T2`（零校準）與 `REF-T3`（同 4 顆校準 cell）；REF-T2 只與 Tier 2 對手比（`k=1` 照抄 reference 為下限，M1-05 若有跑也在此），REF-T3 與 `vt_ratio` 比。 | 補充 REV §B-3、§H-3 | 擬定 |
+| S5 | 推論單位與區間 | E2 只有 4 個 VT 折（內插、外插各 2 折），**只逐折描述**，不對 VT 做推論。折內用以 `cell_base` 為單位的配對 bootstrap 給區間（只描述 cell 抽樣）。事先列出至多 6 個確認性比較，以 Holm 校正；其餘標為探索性。 | **取代** Block 2 Statistics 的 seed×fold 配對 t-CI；採納本檔末「待與指導教授討論」#1 的 cell-level cluster bootstrap 方向 | 擬定（6 個比較的清單待列） |
+| S6 | 「持平」的定義 | 以相對容許差定義：Tier 3 主表中，ANN 的 macro MAE ≤ (1 + δ) × `vt_ratio` 的 macro MAE 視為持平，內插、外插分別判定。**δ 尚未定**（提議 10%，約 0.35／0.58 ps，與校準 cell 4→8 顆的收益 0.25／0.59 ps 同量級）。須在看到任何 M2 test 結果前定案並寫入本表。 | 補充 REV §H-3 | **待使用者決定 δ** |
+| S7 | refit 的 epoch 數 | 現行與 M1 對齊：每個 seed 以自己的驗證 VT 取 `best_epoch`（MLP）／`best_iteration`（LightGBM），再以 3 個 VT 重訓（REV §B-2）。使用者曾選「各驗證 VT 取中位數」，但這會與 M1 逐 seed 的做法不一致，需要額外跑第二個內層驗證 VT 或重算 M1，**尚未生效**。 | 補充 REV §B-2 | **待使用者確認** |
+| S8 | HPO 防洩漏 | 選參只用 E2 內層驗證；禁止跨外層折彙總選參；調參後相對預設的改善 < 2% 時沿用預設。H1 若在 E1 選候選，須先確認不含留出 VT 的資訊。 | 補充 REV §D | 擬定 |
+| S9 | 新增必跑對照（CPU、不需訓練） | (a) `k=1` 照抄 reference 表（Tier 2 下限，Tracker M1-06）。(b) 三個 oracle 比值上限（Tracker M1-07）：每組一個 `k`、每張表一個 `k`、每個格點序號一個 `k`。oracle 使用了 test 標籤，**只能當上限參考，不是方法**。結果決定 M2-REF 值不值得投入，並預先寫好「輸給 `vt_ratio`」時的結論。 | 補充 REV §B-3、§C-3 | 擬定 |
+| S10 | ANN 的 E2 敘事 | 三問：零校準的代價（REF-T2 對 `vt_ratio` 差幾 ps）；同資訊下的增益（REF-T3 對 `vt_ratio`，唯一可宣稱勝過乘法之處）；尾端誤差（P99RE 為事先列出的次要指標）。 | 補充 REV §H-3 | 擬定 |
+| S11 | MLP 輸出 | 每個含 test 的 MLP run 存 `test_pred.npz`（`rows`、`y_true`、`pred_ps`），讓 per-type 預測可串接後以 M1 相同的 scope 與 `micro_macro_metrics_v4` 重算，並可做 cell 層級配對 bootstrap。 | 已實作於 `src/plan_v4_train.py`（2026-12-17） | 已實作 |
+
+**尚待決定（本修訂未代選）**：S6 的 δ、S7、M1-05 Ridge+ 的定義（REV §B-4 四選項，含「不做」）、題目措辭、Block 3–5 與 C2 在新範圍下的去留。
+
+---
+
 ## 現況稽核摘要（計畫啟動前必讀）
 
 在開始任何 v4 訓練前，必須誠實盤點「目前已有什麼證據」與「哪些仍完全空白」：
@@ -161,7 +185,7 @@
   - 內部消融（E2）：`VT ordinal` vs `VT one-hot`（負對照）；`reference pin cap` vs `no pin cap`。
 - **Metrics**：Per-cell macro MAE、micro MAE、P90/P99RE、R²，分別按「內插 vs 外插」與「per-family」報告；E3 另報告 per-type 分布。
 - **Setup**：沿用 Block 1 鎖定之架構與 target 變換；validation 依共用規範（E2 從非 reference 的 2 個訓練 VT 依 seed 輪替留出 1 個，選定訓練長度與超參數（MLP 為 `best_epoch`，其他方法見共用規範「E2 refit」）後以 3 個訓練 VT 全部重訓（refit）再評 test；E3 為整張 table）；5 seeds。
-- **Statistics**：E2 以（seed × held-out VT fold）為配對單位，分別對內插（2 folds × 5 seeds）與外插（2 folds × 5 seeds）報告 paired difference 與 95% CI（明註 fold 間共享 cells，非完全獨立）。
+- **Statistics**：（**擬由本檔開頭 S5 取代**：E2 只逐折描述，區間改用 cell 層級配對 bootstrap；審閱確認前以下舊寫法僅供參考。）E2 以（seed × held-out VT fold）為配對單位，分別對內插（2 folds × 5 seeds）與外插（2 folds × 5 seeds）報告 paired difference 與 95% CI（明註 fold 間共享 cells，非完全獨立）。
 - **Success criterion**：
   - 無 reference ANN 在 E2 內插與 E3 內插均顯著優於 `Ridge-log`，且與 `LightGBM` 具競爭力；VT ordinal 顯著優於 VT one-hot；移除 pin cap 後不致完全崩壞（證明非純洩漏）。
   - 與有 reference 的 `Ratio Scaling` / `Ridge+` 比較時，無論勝負皆如實呈現；若無 reference ANN 輸給有 reference scaling，則明確界定貢獻為「零 reference table 下的泛化能力」。

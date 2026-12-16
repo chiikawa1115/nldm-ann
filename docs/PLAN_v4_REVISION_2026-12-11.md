@@ -163,6 +163,7 @@
 
 1. 只看 validation 選超參數；test 每個最終設定只評一次。
 2. 「調參前」的設定就是現在的預設值（`hidden_dims=128-128-64`、`lr=1e-3`、`weight_decay=1e-5`、`micro_batch=8192`、`patience=20`、`zscore`），在看任何結果前鎖定。
+   > **2026-12-17 擬修訂（待使用者審閱）**：`micro_batch=8192`、`patience=20` 搭配 200 epochs 在 M0-03 判定未收斂（14/15 run 的 `best_epoch` 為 193–200），而 zscore 是在 `epochs=3000`、`patience=150`、`micro_batch=1024`（M0-03r）下選出。建議「調參前」改鎖 M0-03r 整組，並以 `stage1_hit_epoch_cap` 判定收斂，見 `EXPERIMENT_PLAN.md` S3。審閱確認前本條維持原文。
 3. 調參只在代表性 type 子集上做，選出的設定套用到全部 86 個 type。子集在調參前鎖定並寫入檔案。
 
 ### D-2 搜尋空間
