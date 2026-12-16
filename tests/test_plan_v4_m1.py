@@ -385,3 +385,49 @@ def test_summary_rejects_missing_runs_and_type_subsets(m1_env) -> None:
     problems = json.loads((out / "summary.json").read_text(encoding="utf-8"))["problems"]
     assert any("lut_linear E1: 1 of 5" in p for p in problems)
     assert any("not the manifest's full test rows" in p for p in problems)
+
+
+def _e2_summary_rows(spec: list[tuple]) -> "pd.DataFrame":
+    """spec: (fold, regime, seed, validation VT, macro MAE) -> frame shaped like _rows_for_summary."""
+    import pandas as pd
+
+    rows = []
+    for fold, regime, seed, valvt, mae in spec:
+        rows.append({"method": "mm", "experiment": "E2", "scope": "primary", "run_id": f"{fold}_{seed}",
+                     "seed": seed, "regime": regime, "fold": fold, "valvt": valvt, "n": 100,
+                     "n_cells": 163, "macro_MAE": mae, "micro_MAE": mae, "macro_RMSE": mae,
+                     "micro_RMSE": mae, "macro_P90RE_pct": 1.0, "micro_P90RE_pct": 1.0,
+                     "macro_P99RE_pct": 2.0, "micro_P99RE_pct": 2.0, "macro_R2": 0.9, "micro_R2": 0.9})
+    return pd.DataFrame(rows)
+
+
+def test_e2_summary_is_3_to_2_weighted_and_equal_weight_table_matches_hand_calc() -> None:
+    import plan_v4_m1 as m1
+
+    # Seeds 11/37/71 validate on SLVT, 23/53 on SRAM (validation_vt rotation), two folds.
+    spec = []
+    for seed, valvt in [(11, "SLVT"), (37, "SLVT"), (71, "SLVT"), (23, "SRAM"), (53, "SRAM")]:
+        spec.append(("LVT", "interp", seed, valvt, 10.0 if valvt == "SLVT" else 20.0))
+        spec.append(("RVT", "interp", seed, valvt, 2.0 if valvt == "SLVT" else 6.0))
+    frame = _e2_summary_rows(spec)
+
+    # Existing summary: per seed mean over folds (6, 6, 6, 13, 13), then mean over seeds.
+    table = m1.summarize(frame)
+    assert table["macro_MAE"].iloc[0] == pytest.approx((3 * 6.0 + 2 * 13.0) / 5)  # 8.8, i.e. 3:2
+    assert table["macro_MAE_sd"].iloc[0] == pytest.approx(np.std([6, 6, 6, 13, 13], ddof=1))
+
+    # Equal weight over validation VTs: LVT fold (10+20)/2=15, RVT fold (2+6)/2=4, regime 9.5.
+    per_fold, per_regime = m1.summarize_e2_equal_valvt(frame)
+    by_fold = dict(zip(per_fold["fold"], per_fold["macro_MAE_eq_valvt"]))
+    assert by_fold == {"LVT": pytest.approx(15.0), "RVT": pytest.approx(4.0)}
+    assert set(per_fold["valvt_count"]) == {2}
+    assert per_regime["macro_MAE_eq_valvt"].iloc[0] == pytest.approx(9.5)
+    assert per_regime["folds"].iloc[0] == 2
+
+
+def test_e2_equal_weight_table_skips_seed_free_methods() -> None:
+    import plan_v4_m1 as m1
+
+    frame = _e2_summary_rows([("LVT", "interp", -1, None, 3.0)])
+    per_fold, per_regime = m1.summarize_e2_equal_valvt(frame)
+    assert per_fold.empty and per_regime.empty

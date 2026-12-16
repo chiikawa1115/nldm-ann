@@ -487,3 +487,135 @@ def test_load_cache_index_projects_minimal_columns_and_preserves_metrics(
     )
 
     assert _strip_timing(metrics_projected) == _strip_timing(metrics_full)
+
+
+# ----------------------------------------------------------------------------- Fable review 2026-12-16
+
+
+def _poison_test_targets(tmp_path: Path, build, seed: int) -> tuple[Path, str, Path]:
+    """Same synthetic cache as `build(tmp_path)`, but every test-partition target is replaced by
+    a huge value. Features, validation and train rows are untouched."""
+    cache_dir, stem, manifest_path = build(tmp_path)
+    index = pd.read_parquet(cache_dir / f"{stem}_index.parquet")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    labels = p4t.resolve_split(index, manifest, seed)
+    test_mask = labels == "test"
+    assert test_mask.any()
+    y = np.load(cache_dir / f"{stem}_target.npy")
+    y[test_mask] = y[test_mask] + 1.0e4
+    np.save(cache_dir / f"{stem}_target.npy", y)
+    return cache_dir, stem, manifest_path
+
+
+@pytest.mark.parametrize("build,seed", [(_e2_cache, 11), (_build_synthetic_cache, 11)])
+def test_test_labels_never_reach_training(tmp_path: Path, build, seed: int) -> None:
+    """Poisoning every test target must not change anything the model learns or selects:
+    weights, feature normalization, target transform, best_epoch, train/validation metrics and
+    the test *predictions* stay bit-identical; only the test score may change."""
+    kwargs = _small_kwargs()
+    kwargs["types"] = ["INV"]
+    clean_dir = tmp_path / "clean"
+    pois_dir = tmp_path / "poisoned"
+    clean_dir.mkdir()
+    pois_dir.mkdir()
+    c_cache, c_stem, c_man = build(clean_dir)
+    p_cache, p_stem, p_man = _poison_test_targets(pois_dir, build, seed)
+
+    m_clean, _ = run_training(
+        cache_dir=c_cache, cache_stem=c_stem, manifest_path=c_man, seed=seed,
+        out_dir=clean_dir / "out", **kwargs,
+    )
+    m_pois, _ = run_training(
+        cache_dir=p_cache, cache_stem=p_stem, manifest_path=p_man, seed=seed,
+        out_dir=pois_dir / "out", **kwargs,
+    )
+
+    ck_c = p4t.torch.load(clean_dir / "out" / "model.pt", weights_only=False)
+    ck_p = p4t.torch.load(pois_dir / "out" / "model.pt", weights_only=False)
+    for k, v in ck_c["state_dict"].items():
+        assert p4t.torch.equal(v, ck_p["state_dict"][k]), k
+    np.testing.assert_array_equal(ck_c["x_mean"], ck_p["x_mean"])
+    np.testing.assert_array_equal(ck_c["x_std"], ck_p["x_std"])
+    assert ck_c["target_transform"] == ck_p["target_transform"]
+    assert m_clean["best_epoch"] == m_pois["best_epoch"]
+    # NaN-safe equality (small synthetic types can yield NaN R2; NaN != NaN in dict ==)
+    assert json.dumps(m_clean["train"], sort_keys=True) == json.dumps(m_pois["train"], sort_keys=True)
+    assert json.dumps(m_clean["validation"], sort_keys=True) == json.dumps(
+        m_pois["validation"], sort_keys=True
+    )
+
+    z_c = np.load(clean_dir / "out" / p4t.TEST_PRED_FILE)
+    z_p = np.load(pois_dir / "out" / p4t.TEST_PRED_FILE)
+    np.testing.assert_array_equal(z_c["rows"], z_p["rows"])
+    np.testing.assert_array_equal(z_c["pred_ps"], z_p["pred_ps"])
+    assert not np.array_equal(z_c["y_true"], z_p["y_true"])  # the poison did reach the scorer
+    assert m_pois["test"]["macro"]["MAE"] > 1000.0 > m_clean["test"]["macro"]["MAE"]
+
+
+def test_saved_test_predictions_rescore_to_reported_metrics(tmp_path: Path) -> None:
+    """`test_pred.npz` must be enough to reproduce the reported test macro/micro metrics from the
+    feature cache alone, so per-type runs can be concatenated and scored with any scope."""
+    cache_dir, stem, manifest_path = _e2_cache(tmp_path)
+    out_dir = tmp_path / "out"
+    metrics, _ = run_training(
+        cache_dir=cache_dir, cache_stem=stem, manifest_path=manifest_path, seed=11,
+        out_dir=out_dir, **_small_kwargs(),
+    )
+    assert metrics["test"]["pred_file"] == p4t.TEST_PRED_FILE
+    z = np.load(out_dir / p4t.TEST_PRED_FILE)
+    assert len(z["rows"]) == metrics["n_test_rows"] > 0
+    assert len(set(z["rows"].tolist())) == len(z["rows"])  # unique cache positions
+
+    index = pd.read_parquet(cache_dir / f"{stem}_index.parquet")
+    y_cache = np.load(cache_dir / f"{stem}_target.npy")
+    np.testing.assert_array_equal(z["y_true"], y_cache[z["rows"]].astype(np.float64))
+    assert set(index["vt_class"].iloc[z["rows"]]) == {"LVT"}  # only the held-out VT is scored
+
+    frame = pd.DataFrame(
+        {
+            "cell_base": index["cell_base"].iloc[z["rows"]].to_numpy(),
+            "y_true": z["y_true"],
+            "y_pred": z["pred_ps"],
+        }
+    )
+    micro, macro, _ = p4t.micro_macro_metrics_v4(frame, floor_ps=p4t.NEAR_ZERO_PS)
+    assert macro["MAE"] == pytest.approx(metrics["test"]["macro"]["MAE"], rel=1e-12)
+    assert macro["R2"] == pytest.approx(metrics["test"]["macro"]["R2"], rel=1e-9, abs=1e-12)
+    assert micro["MAE"] == pytest.approx(metrics["test"]["micro"]["MAE"], rel=1e-12)
+
+
+def test_no_test_writes_no_prediction_file(tmp_path: Path) -> None:
+    cache_dir, stem, manifest_path = _e2_cache(tmp_path)
+    out_dir = tmp_path / "out"
+    kwargs = _small_kwargs()
+    run_training(
+        cache_dir=cache_dir, cache_stem=stem, manifest_path=manifest_path, seed=11,
+        out_dir=out_dir, no_test=True, **kwargs,
+    )
+    assert not (out_dir / p4t.TEST_PRED_FILE).exists()
+
+
+def test_seed_must_match_manifest_split_seed(tmp_path: Path) -> None:
+    cache_dir, stem, manifest_path = _build_synthetic_cache(tmp_path)  # E1 manifest split_seed=11
+    with pytest.raises(ValueError, match="split_seed"):
+        run_training(
+            cache_dir=cache_dir, cache_stem=stem, manifest_path=manifest_path, seed=23,
+            out_dir=tmp_path / "out", types=["INV"], **{k: v for k, v in _small_kwargs().items()},
+        )
+
+
+def test_epoch_cap_flag_and_reproducibility_fields(tmp_path: Path, capsys) -> None:
+    cache_dir, stem, manifest_path = _e2_cache(tmp_path)
+    kwargs = _small_kwargs()
+    kwargs.update(epochs=2, patience=50)  # cannot early-stop within 2 epochs
+    metrics, config = run_training(
+        cache_dir=cache_dir, cache_stem=stem, manifest_path=manifest_path, seed=11,
+        out_dir=tmp_path / "out", **kwargs,
+    )
+    assert metrics["stage1_hit_epoch_cap"] is True
+    assert "[WARN]" in capsys.readouterr().err
+    import hashlib
+
+    assert config["manifest_sha256"] == hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    assert config["torch_version"] == str(p4t.torch.__version__)
+    assert config["cuda_device_name"] is None  # CPU run

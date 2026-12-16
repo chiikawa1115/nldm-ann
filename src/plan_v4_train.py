@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import copy
 import gc
+import hashlib
 import json
 import os
 import random
@@ -35,6 +36,7 @@ from plan_v4_metrics import NEAR_ZERO_PS, micro_macro_metrics_v4
 from plan_v4_splits import resolve_split
 
 TARGET_TRANSFORMS = ("zscore", "signed_log", "shifted_log")
+TEST_PRED_FILE = "test_pred.npz"  # rows / y_true / pred_ps of the evaluated model (ps)
 
 
 def seed_everything(seed: int) -> None:
@@ -379,7 +381,17 @@ def run_training(
     t0 = time.perf_counter()
     seed_everything(seed)
 
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_bytes = manifest_path.read_bytes()
+    manifest = json.loads(manifest_bytes.decode("utf-8"))
+    # E1 manifests fix the test points with their own `split_seed`; a different `--seed` would
+    # draw the validation tables from another seed while keeping this seed's test points, so the
+    # run would no longer be the one the manifest names (Fable review 2026-12-16).
+    split_seed = manifest.get("split_seed")
+    if split_seed is not None and int(split_seed) != int(seed):
+        raise ValueError(
+            f"--seed {seed} does not match manifest split_seed {split_seed} "
+            f"({manifest_path.name}); use the seed the manifest was built for"
+        )
     stem = resolve_cache_stem(manifest, cache_stem=cache_stem)
     meta = json.loads((cache_dir / f"{stem}.json").read_text(encoding="utf-8"))
     index = _load_cache_index(cache_dir / f"{stem}_index.parquet", manifest)
@@ -555,6 +567,7 @@ def run_training(
 
     test_section: dict[str, Any] | None = None
     test_clipped = 0
+    test_pred_payload: dict[str, np.ndarray] | None = None
     if not no_test and len(test_idx) > 0:
         x_test_raw = np.asarray(x_mmap[test_idx][:, col_indices], dtype=np.float32)
         y_test_raw = np.asarray(y_mmap[test_idx], dtype=np.float64)
@@ -577,6 +590,15 @@ def run_training(
             "macro": test_macro,
             "negative": test_neg,
             "shifted_log_clipped_rows": test_clipped,
+            "pred_file": TEST_PRED_FILE,
+        }
+        # Row positions are indices into the feature cache (same order as `_index.parquet`), so
+        # per-type runs can be concatenated and re-scored with any scope (`primary`/`all`) and
+        # with cell-level paired bootstrap, exactly like the M1 baselines.
+        test_pred_payload = {
+            "rows": test_idx.astype(np.int64),
+            "y_true": y_test_raw,
+            "pred_ps": test_pred_ps,
         }
 
     gpu_peak_vram_bytes = (
@@ -603,6 +625,10 @@ def run_training(
         "best_epoch": int(best_epoch),
         "best_val_mse_transformed": float(best_val_mse),
         "epochs_run": int(epochs_run),
+        # True when stage 1 used its whole epoch budget without early stopping: the selected
+        # `best_epoch` (and the E2 refit length derived from it) is then limited by the budget,
+        # not by convergence. Such runs must not be reported as converged.
+        "stage1_hit_epoch_cap": bool(epochs_run >= epochs),
         "train_seconds": round(train_elapsed, 4),
         "sec_per_epoch": round(sec_per_epoch, 6),
         "total_seconds": round(total_elapsed, 4),
@@ -641,9 +667,17 @@ def run_training(
         "n_features": len(selected_cols),
         "n_params": int(sum(p.numel() for p in model.parameters())),
         "git_commit": git_commit(),
+        # Reproducibility: GPU runs are not bit-reproducible across hardware / torch builds.
+        "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+        "torch_version": str(torch.__version__),
+        "cuda_device_name": (
+            torch.cuda.get_device_name(device) if device.type == "cuda" else None
+        ),
     }
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    if test_pred_payload is not None:
+        np.savez_compressed(out_dir / TEST_PRED_FILE, **test_pred_payload)
     torch.save(
         {
             "state_dict": model.state_dict(),
@@ -673,6 +707,13 @@ def run_training(
         f"total={total_elapsed:.2f}s"
     )
     print(summary, flush=True)
+    if metrics_payload["stage1_hit_epoch_cap"]:
+        print(
+            f"[WARN] stage 1 used all {epochs} epochs without early stopping "
+            f"(best_epoch={best_epoch}); not converged under this budget",
+            file=sys.stderr,
+            flush=True,
+        )
     return metrics_payload, config_payload
 
 
