@@ -208,10 +208,13 @@ def m1_env(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(m1, "CALIBRATION", tmp_path / "cal.json")
     monkeypatch.setattr(m1, "LGBM_MAX_ROUNDS", 40)  # speed only; logic is unchanged
 
-    def make(name: str = "base", y_edit=None, feature_edit=None):
+    def make(name: str = "base", y_edit=None, feature_edit=None, keep=None):
         y_var = y.copy() if y_edit is None else y_edit(index, y.copy())
         stem = "features_synthetic"
-        write_cache(tmp_path / name / "cache", index, y_var, sha, stem, feature_edit)
+        idx = index
+        if keep is not None:  # drop rows (manifests are unchanged)
+            idx, y_var = index[keep].reset_index(drop=True), y_var[keep]
+        write_cache(tmp_path / name / "cache", idx, y_var, sha, stem, feature_edit)
         out, preds = tmp_path / name / "m1", tmp_path / name / "preds"
         base = ["--cache-dir", str(tmp_path / name / "cache"), "--cache-stem", stem,
                 "--out-root", str(out), "--pred-root", str(preds)]
@@ -481,8 +484,455 @@ def test_summary_treats_ref_copy_as_optional_but_complete_when_present(m1_env) -
     summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     assert summary["problems"] == []
     assert any(row["method"] == "ref_copy" for row in summary["table"])
+
+    # M1-05 Ridge+: optional, complete once present, listed, never on 'all'
+    run("ridgeplus", "--open-test", "--variant", "A", "B", "C")
+    run("summary")
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert summary["problems"] == []
+    rp_rows = [row for row in summary["table"] if row["method"].startswith("ridge_plus_")]
+    assert {row["method"] for row in rp_rows} == {"ridge_plus_A", "ridge_plus_B", "ridge_plus_C"}
+    assert {row["scope"] for row in rp_rows} == {"primary", "common_ratio_sensitivity",
+                                                 "matched_all"}
+    assert {row["experiment"] for row in rp_rows} == {"E2"}
+    eq = summary["table_e2_equal_valvt"]
+    assert any(row["method"] == "ridge_plus_C" and row["folds"] == 2 for row in eq)
+    jsonl = out / "ridge_plus_C" / "E2.jsonl"
+    original = jsonl.read_text(encoding="utf-8")
+    lines = original.splitlines()
+    rec = json.loads(lines[0])
+    rec["scopes"]["all"] = rec["scopes"]["primary"]  # an 'all' scope must FAIL the audit
+    jsonl.write_text("\n".join([json.dumps(rec)] + lines[1:]) + "\n", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        run("summary")
+    problems = json.loads((out / "summary.json").read_text(encoding="utf-8"))["problems"]
+    assert any("must not report the 'all' scope" in p for p in problems)
+    jsonl.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")  # one run missing
+    with pytest.raises(SystemExit):
+        run("summary")
+    problems = json.loads((out / "summary.json").read_text(encoding="utf-8"))["problems"]
+    assert any("ridge_plus_C E2: 19 of 20 runs" in p for p in problems)
+    jsonl.write_text(original, encoding="utf-8")
+    run("summary")
+
     (out / "ref_copy" / "E2.jsonl").write_text(
         "\n".join((out / "ref_copy" / "E2.jsonl").read_text(encoding="utf-8").splitlines()[:3]) + "\n",
         encoding="utf-8")  # one run missing -> must FAIL
     with pytest.raises(SystemExit):
         run("summary")
+
+
+# ----------------------------------------------------------------------------- M1-05 Ridge+
+
+RP_SCOPES = {"primary", "common_ratio_sensitivity", "matched_all"}
+RP_METHODS = ("ridge_plus_A", "ridge_plus_B", "ridge_plus_C")
+REF_OF = {"SLVT": "RVT", "LVT": "RVT", "SRAM": "RVT", "RVT": "LVT"}
+
+
+def _merge_reference(index: pd.DataFrame, y: np.ndarray, rows: np.ndarray, ref_vt: str) -> np.ndarray:
+    """Independent y_ref: pandas merge on POINT_KEY against the reference VT's rows."""
+    from plan_v4_baselines import POINT_KEY
+    is_ref = (index["vt_class"] == ref_vt).to_numpy()
+    ref = index[is_ref][POINT_KEY].assign(y_ref=y[is_ref])
+    return index.iloc[rows][POINT_KEY].merge(ref, on=POINT_KEY, how="left")["y_ref"].to_numpy()
+
+
+def test_ridgeplus_restore_roundtrip_and_zero_residual() -> None:
+    import plan_v4_m1 as m1
+
+    y = np.array([-3.2, -1e-6, 0.0, 1e-9, 0.37, 5.0, 812.0, -0.02])
+    y_ref = np.array([-2.0, 4.0, 1.0, 1e-6, 0.5, 6.0, 700.0, 0.03])
+    s_ref = bl.signed_log(y_ref)
+    r = m1.ridgeplus_target(y, s_ref, True)
+    back, clipped = m1.ridgeplus_restore(r, s_ref, True)
+    assert clipped == 0 and np.allclose(back, y, rtol=1e-12, atol=1e-12)
+    back_b, _ = m1.ridgeplus_restore(m1.ridgeplus_target(y, s_ref, False), s_ref, False)
+    assert np.allclose(back_b, y, rtol=1e-12, atol=1e-12)
+    zero, _ = m1.ridgeplus_restore(np.zeros_like(y), s_ref, True)  # r_hat = 0 -> y_ref
+    assert np.allclose(zero, y_ref, rtol=1e-12, atol=1e-12)
+    same = m1.ridgeplus_target(y_ref, s_ref, True)  # reference VT's own rows: r == 0 exactly
+    assert np.all(same == 0.0)
+
+
+def test_ridgeplus_reference_hook_matches_independent_merge(m1_env, monkeypatch) -> None:
+    import plan_v4_m1 as m1
+
+    make, index, y = m1_env
+    _, out, _ = make("rp_hook")
+    cache = m1.Cache(out.parent / "cache", "features_synthetic")
+    scopes = m1.Scopes(cache)
+    rng = np.random.default_rng(5)
+    for name, manifest in m1.load_manifests(["E2"]):
+        kwargs, info = m1.ridgeplus_prepare(cache, scopes, name, manifest)
+        y_ref, is_ref = kwargs["y_ref"], kwargs["is_ref"]
+        ref_vt = REF_OF[manifest["heldout_vt"]]
+        assert info["reference_vt"] == ref_vt and info["tier"] == 2
+        assert np.array_equal(is_ref, (index["vt_class"] == ref_vt).to_numpy())
+        # y_ref of every row, and of random test rows, vs an independent merge (cache is float32)
+        expected = _merge_reference(index, y, np.arange(len(y)), ref_vt)
+        assert np.array_equal(np.isnan(y_ref), np.isnan(expected)), name
+        assert np.allclose(y_ref, expected, rtol=1e-6, equal_nan=True), name
+        test = scopes.test_rows(name, manifest)
+        pick = rng.choice(test, 100, replace=False)
+        assert np.allclose(y_ref[pick], _merge_reference(index, y, pick, ref_vt), rtol=1e-6,
+                           equal_nan=True)
+        # reference VT's own rows: y_ref == y and r == 0 exactly; never test rows
+        assert np.array_equal(y_ref[is_ref], cache.y[is_ref])
+        r = m1.ridgeplus_target(cache.y[is_ref], bl.signed_log(y_ref[is_ref]), True)
+        assert np.all(r == 0.0)
+        assert not is_ref[test].any()
+        # the reference VT can be neither the held-out nor a validation VT
+        with pytest.raises(SystemExit):
+            m1.ridgeplus_prepare(cache, scopes, name,
+                                 {**manifest, "reference_vt": manifest["heldout_vt"]})
+        with monkeypatch.context() as mp:  # validation_vt never picks it today; guard anyway
+            mp.setattr(m1, "validation_vt", lambda m, s: m["reference_vt"])
+            with pytest.raises(SystemExit):
+                m1.ridgeplus_prepare(cache, scopes, name, manifest)
+
+
+def test_ridgeplus_e2_runs_scopes_seeds_and_unmatched_rows(m1_env) -> None:
+    make, index, y = m1_env
+    run, out, preds = make("rp_e2")
+    run("ratio")
+    run("ridgeplus", "--open-test", "--variant", "A", "B", "C")
+    vt_primary = {r["heldout_vt"]: r["scopes"]["primary"]["micro"]["n"]
+                  for r in _records(out / "vt_ratio" / "E2.jsonl")}
+    for method in RP_METHODS:
+        recs = _records(out / method / "E2.jsonl")
+        assert len(recs) == 20 and {r["experiment"] for r in recs} == {"E2"}
+        for r in recs:
+            assert set(r["scopes"]) == RP_SCOPES  # never 'all', in any fold
+            assert all(r["scopes"][s] is not None for s in RP_SCOPES)
+            assert r["scopes"]["primary"]["micro"]["n"] == vt_primary[r["heldout_vt"]]
+            assert r["scopes"]["matched_all"]["macro"]["n_groups"] == 12  # all cells
+            info = r["info"]
+            assert info["tier"] == 2 and info["reference_vt"] == REF_OF[r["heldout_vt"]]
+            assert info["validation_vt"] not in (r["heldout_vt"], info["reference_vt"])
+            for d in info["per_type"].values():
+                assert d["variant"] == method[-1]
+                assert d["n_stage2"] == d["n_train"] + d["n_val"]
+                assert 0 < d["n_ref_rows_train"] < d["n_train"]
+        # seeds sharing a validation VT give identical predictions
+        for vt in ("SLVT", "RVT"):
+            p11, p37 = (_pred(preds, method, f"E2_{vt}_s{s}") for s in (11, 37))
+            assert np.array_equal(p11, p37, equal_nan=True)
+        # E2_RVT: reference is LVT; rows without an LVT counterpart are NaN, primary is finite
+        r_rvt = next(r for r in recs if r["run_id"] == "E2_RVT_s11")
+        saved = np.load(preds / method / "E2_RVT_s11.npz")
+        expected = _merge_reference(index, y, saved["rows"], "LVT")
+        assert np.array_equal(np.isnan(saved["pred"]), np.isnan(expected))
+        assert np.isnan(saved["pred"]).sum() == 49
+        assert r_rvt["info"]["reference_match_rate"] < 1.0
+        # SLVT/SRAM rows without an LVT counterpart (one is train, one validation) are dropped
+        assert r_rvt["info"]["per_type"]["NAND2"]["n_dropped_unmatched"] == {"train": 49,
+                                                                              "validation": 49}
+        r_slvt = next(r for r in recs if r["run_id"] == "E2_SLVT_s11")
+        assert r_slvt["info"]["reference_match_rate"] == 1.0
+        assert np.isfinite(_pred(preds, method, "E2_SLVT_s11")).all()
+
+    # the three variants really differ (spec 3.2): flags, design width, predictions
+    recs = {m: {r["run_id"]: r for r in _records(out / m / "E2.jsonl")} for m in RP_METHODS}
+    flags = {"ridge_plus_A": (True, False), "ridge_plus_B": (False, True),
+             "ridge_plus_C": (True, True)}
+    for run_id in recs["ridge_plus_C"]:
+        per = {m: recs[m][run_id]["info"]["per_type"] for m in RP_METHODS}
+        for m in RP_METHODS:
+            for d in per[m].values():
+                assert (d["residual"], d["reference_input"]) == flags[m], (m, run_id)
+        for topology, c in per["ridge_plus_C"].items():
+            a, b = per["ridge_plus_A"][topology], per["ridge_plus_B"][topology]
+            # slog_ref enters quad as an 'other' column: itself + its 5 products with the log terms
+            assert b["n_columns"] == c["n_columns"] == a["n_columns"] + 6, (run_id, topology)
+    for vt in ("SLVT", "LVT", "RVT", "SRAM"):
+        a, b, c = (_pred(preds, m, f"E2_{vt}_s11") for m in RP_METHODS)
+        assert not np.allclose(a, c, rtol=1e-6, equal_nan=True), vt
+        assert not np.allclose(a, b, rtol=1e-6, equal_nan=True), vt
+
+    # a second run from scratch is bitwise identical
+    run2, _, preds2 = make("rp_e2_again")
+    run2("ridgeplus", "--open-test", "--seeds", "11")
+    for vt in ("SLVT", "LVT", "RVT", "SRAM"):
+        assert np.array_equal(_pred(preds, "ridge_plus_C", f"E2_{vt}_s11"),
+                              _pred(preds2, "ridge_plus_C", f"E2_{vt}_s11"), equal_nan=True)
+
+
+def _scramble(vt: str, seed: int):
+    """Replace the labels of one VT by noise (spec 5.2: random, not a shift): y * lognormal
+    + offset, fresh per row."""
+    def y_edit(index, yy):
+        mask = (index["vt_class"] == vt).to_numpy()
+        rng = np.random.default_rng(seed)
+        yy[mask] = yy[mask] * rng.lognormal(0.0, 0.7, mask.sum()) + rng.normal(5.0, 3.0, mask.sum())
+        return yy
+    return y_edit
+
+
+RP_LEAK_SEEDS = ("11", "23")  # the two validation VTs of every fold
+
+
+def test_ridgeplus_heldout_labels_and_other_test_rows_do_not_matter(m1_env) -> None:
+    """Every fold, both validation VTs: scrambling the held-out VT's labels leaves that fold's
+    predictions bitwise unchanged; dropping half its test rows leaves the rest unchanged
+    (E2_SLVT, and E2_RVT whose reference is LVT)."""
+    make, index, _ = m1_env
+    clean = make("rp_clean")
+    runs = {"clean": clean}
+    for i, vt in enumerate(VTS):
+        runs[vt] = make(f"rp_scrambled_{vt}", y_edit=_scramble(vt, 100 + i))
+    halves = {}
+    for vt in ("SLVT", "RVT"):
+        mask = (index["vt_class"] == vt).to_numpy()
+        keep = ~(mask & (np.random.default_rng(9).random(len(index)) < 0.5))
+        halves[vt] = (make(f"rp_half_{vt}", keep=keep), keep)
+    for run, _, _ in [*runs.values(), *(h[0] for h in halves.values())]:
+        run("ridgeplus", "--open-test", "--variant", "A", "B", "C", "--seeds", *RP_LEAK_SEEDS)
+    for method in RP_METHODS:
+        for vt in VTS:
+            changed_elsewhere = False
+            for s in RP_LEAK_SEEDS:
+                run_id = f"E2_{vt}_s{s}"
+                assert np.array_equal(_pred(clean[2], method, run_id),
+                                      _pred(runs[vt][2], method, run_id), equal_nan=True), \
+                    (method, run_id)
+                for other in VTS:  # control: the scrambled VT trains / validates elsewhere
+                    if other != vt and not np.array_equal(
+                            _pred(clean[2], method, f"E2_{other}_s{s}"),
+                            _pred(runs[vt][2], method, f"E2_{other}_s{s}"), equal_nan=True):
+                        changed_elsewhere = True
+            assert changed_elsewhere, (method, vt)
+        for vt, ((_, _, half_preds), keep) in halves.items():
+            origin = np.flatnonzero(keep)  # row of the reduced cache -> row of the full cache
+            for s in RP_LEAK_SEEDS:
+                run_id = f"E2_{vt}_s{s}"
+                full = np.load(clean[2] / method / f"{run_id}.npz")
+                reduced = np.load(half_preds / method / f"{run_id}.npz")
+                by_row = dict(zip(full["rows"].tolist(), full["pred"].tolist()))
+                before = np.array([by_row[i] for i in origin[reduced["rows"]]])
+                assert reduced["rows"].size < 0.6 * full["rows"].size
+                assert np.allclose(reduced["pred"], before, rtol=1e-12, atol=0.0,
+                                   equal_nan=True), (method, run_id)
+
+
+def test_ridgeplus_stage2_refits_on_train_plus_validation(m1_env) -> None:
+    """Independent stage 2 (spec 3.5-2): RidgeFit on the train + validation rows with a reference,
+    at the alpha recorded in info, reproduces the saved held-out predictions; a train-only fit
+    does not (so a skipped refit is caught)."""
+    import plan_v4_m1 as m1
+    from plan_v4_train import select_columns
+
+    make, index, _ = m1_env
+    run, out, preds = make("rp_refit")
+    run("ridgeplus", "--open-test", "--variant", "A", "B", "C", "--seeds", "11")
+    cache = m1.Cache(out.parent / "cache", "features_synthetic")
+    flags = {"ridge_plus_A": (True, False), "ridge_plus_B": (False, True),
+             "ridge_plus_C": (True, True)}
+    for name, manifest in m1.load_manifests(["E2"]):
+        y_ref = _merge_reference(index, cache.y.astype(np.float64), np.arange(len(cache.y)),
+                                 REF_OF[manifest["heldout_vt"]])
+        split = resolve_split(cache.index, manifest, 11)
+        names = select_columns(cache.meta["groups"], manifest)
+        for method, (residual, with_input) in flags.items():
+            rec = next(r for r in _records(out / method / "E2.jsonl") if r["run_id"] == f"{name}_s11")
+            saved = np.load(preds / method / f"{name}_s11.npz")
+            by_row = dict(zip(saved["rows"].tolist(), saved["pred"].tolist()))
+            n_refit_differs = 0
+            for topology, d in rec["info"]["per_type"].items():
+                rows = cache.type_rows[topology]
+                rows = rows[np.isfinite(y_ref[rows])]
+
+                def design(r):
+                    x, cols = cache.features(r, names), list(names)
+                    if with_input:
+                        x, cols = np.column_stack([x, bl.signed_log(y_ref[r])]), cols + ["slog_ref"]
+                    return bl.ridge_design(x, cols, "quad")[0]
+
+                def target(r):
+                    u = bl.signed_log(cache.y[r].astype(np.float64))
+                    return u - bl.signed_log(y_ref[r]) if residual else u
+
+                train_rows = rows[split[rows] == "train"]
+                fit_rows = np.concatenate([train_rows, rows[split[rows] == "validation"]])
+                test_rows = rows[split[rows] == "test"]
+                assert fit_rows.size == d["n_stage2"], (method, name, topology)
+                shift = bl.signed_log(y_ref[test_rows]) if residual else 0.0
+                preds_by = {}
+                for label, r in (("refit", fit_rows), ("train_only", train_rows)):
+                    fit = bl.RidgeFit(design(r), target(r))
+                    preds_by[label] = bl.inverse_signed_log(
+                        fit.predict(design(test_rows), d["alpha"]) + shift)[0]
+                got = np.array([by_row[i] for i in test_rows])
+                assert np.allclose(got, preds_by["refit"], rtol=1e-9, atol=1e-12), \
+                    (method, name, topology)
+                if not np.allclose(got, preds_by["train_only"], rtol=1e-6):
+                    n_refit_differs += 1
+            assert n_refit_differs > 0, (method, name)
+
+
+def test_ridgeplus_recovers_log_linear_vt_law(m1_env) -> None:
+    """signed_log(y) = signed_log(y_ref) + c * (vt_ordinal - ref_ordinal): every variant can
+    represent it exactly, so the held-out VT error must be ~0 (float32 cache aside)."""
+    make, index, _ = m1_env
+    ordinal = index["vt_class"].map({v: i for i, v in enumerate(VTS)}).to_numpy()
+
+    def law(idx, yy):
+        y_rvt = _merge_reference(idx, yy, np.arange(len(yy)), "RVT")  # every point has RVT
+        return bl.inverse_signed_log(bl.signed_log(y_rvt) + 0.1 * (ordinal - 2))[0]
+
+    run, out, _ = make("rp_law", y_edit=law)
+    run("ridgeplus", "--open-test", "--variant", "A", "B", "C", "--seeds", "11")
+    for method in RP_METHODS:
+        for r in _records(out / method / "E2.jsonl"):
+            assert r["scopes"]["primary"]["macro"]["MAE"] < 1e-3, (method, r["run_id"])
+
+
+def test_ridgeplus_b_equals_c_at_tiny_alpha(m1_env, monkeypatch) -> None:
+    import plan_v4_m1 as m1
+
+    make, _, _ = m1_env
+    monkeypatch.setattr(m1, "RIDGE_ALPHAS", (1e-8,))
+    run, _, preds = make("rp_bc")
+    run("ridgeplus", "--open-test", "--variant", "B", "C", "--seeds", "11")
+    for vt in ("SLVT", "LVT", "RVT", "SRAM"):
+        b, c = (_pred(preds, m, f"E2_{vt}_s11") for m in ("ridge_plus_B", "ridge_plus_C"))
+        assert np.array_equal(np.isnan(b), np.isnan(c))
+        # observed max relative gap ~1.5e-6 (alpha = 1e-8 still shrinks the slog_ref coefficient
+        # toward 0 in B and toward 1 in C; float32 features): equal up to numerics (spec 3.2)
+        assert np.allclose(b, c, rtol=1e-5, atol=1e-6, equal_nan=True), vt
+
+
+def test_ridgeplus_zero_residual_equals_ref_copy(m1_env, monkeypatch) -> None:
+    import plan_v4_m1 as m1
+
+    class ZeroFit(m1.RidgeFit):
+        def predict(self, x, alpha):
+            return np.zeros(len(x))
+
+    make, _, _ = m1_env
+    run, out, preds = make("rp_zero")
+    run("refcopy")
+    monkeypatch.setattr(m1, "RidgeFit", ZeroFit)
+    run("ridgeplus", "--open-test", "--variant", "A", "--seeds", "11")
+    ref = {r["heldout_vt"]: r for r in _records(out / "ref_copy" / "E2.jsonl")}
+    for r in _records(out / "ridge_plus_A" / "E2.jsonl"):
+        k1 = ref[r["heldout_vt"]]
+        assert np.allclose(_pred(preds, "ridge_plus_A", r["run_id"]),
+                           _pred(preds, "ref_copy", k1["run_id"]), rtol=1e-12, equal_nan=True)
+        for s in ("primary", "common_ratio_sensitivity"):
+            assert r["scopes"][s]["macro"]["MAE"] == pytest.approx(k1["scopes"][s]["macro"]["MAE"],
+                                                                   rel=1e-9)
+
+
+def test_ridgeplus_val_only_never_touches_test(m1_env) -> None:
+    make, _, _ = m1_env
+    envs = {"clean": make("rpv_clean")}
+    for i, vt in enumerate(VTS):
+        envs[vt] = make(f"rpv_scrambled_{vt}", y_edit=_scramble(vt, 200 + i))
+    reports = {}
+    for key, (run, out, preds) in envs.items():
+        run("ridgeplus", "--val-only", "--variant", "A", "B", "C")
+        assert sorted(p.name for p in out.iterdir()) == ["ridge_plus_val_only.json"]
+        assert not preds.exists() or not any(preds.rglob("*"))
+        reports[key] = json.loads((out / "ridge_plus_val_only.json").read_text(encoding="utf-8"))
+    # every fold: the held-out VT's labels do not change that fold's report (never read), while
+    # the folds where that VT trains / validates do change (control)
+    for vt in VTS:
+        assert reports["clean"]["folds"][f"E2_{vt}"] == reports[vt]["folds"][f"E2_{vt}"], vt
+        assert any(reports["clean"]["folds"][f"E2_{o}"] != reports[vt]["folds"][f"E2_{o}"]
+                   for o in VTS if o != vt), vt
+    for name, fold in reports["clean"]["folds"].items():
+        heldout = name.removeprefix("E2_")
+        assert len(fold["validation"]) == 2  # the two validation VTs, no test
+        assert heldout not in fold["validation"] and fold["reference_vt"] not in fold["validation"]
+        for entry in fold["validation"].values():
+            assert set(entry["val_macro_MAE"]) == {"ref_copy_k1", *RP_METHODS}
+            assert all(np.isfinite(v) for v in entry["val_macro_MAE"].values())
+            for d in entry["per_type"].values():
+                assert "ref_copy_k1_val_macro_MAE" in d
+                assert all("clipped" not in d[m] and "n_stage2" not in d[m] for m in RP_METHODS)
+    assert set(reports["clean"]["folds"]["E2_SLVT"]["validation"]) == {"LVT", "SRAM"}
+    text = json.dumps(reports["clean"])
+    assert "test" not in text.replace("no test rows used, no test metric computed", "")
+
+
+def test_ridgeplus_test_gate(m1_env) -> None:
+    """No held-out-VT metric before the main version is locked (spec 5.1-1, 5.1-7): without
+    --open-test ridgeplus stops before writing anything."""
+    make, _, _ = m1_env
+    run, out, preds = make("rp_gate")
+    for argv in (("ridgeplus",), ("ridgeplus", "--variant", "A", "B", "C"),
+                 ("ridgeplus", "--types", "INV", "--seeds", "11"),
+                 ("ridgeplus", "--val-only", "--open-test"), ("ridge", "--open-test")):
+        with pytest.raises(SystemExit):
+            run(*argv)
+    assert not out.exists() or not any(out.rglob("*"))
+    assert not preds.exists() or not any(preds.rglob("*"))
+
+
+def _legacy_per_type_runs(args, cache, scopes, methods, fit_type) -> None:
+    """per_type_runs exactly as before the M1-05 extension (regression reference)."""
+    import plan_v4_m1 as m1
+    from plan_v4_train import select_columns
+    for exp in args.exp:
+        recorders = {m: m1.Recorder(args.out_root, m, exp, args.pred_root) for m in methods}
+        for name, manifest in m1.load_manifests([exp]):
+            memo: dict = {}
+            if exp == "E3" and args.types and manifest["topology_type"] not in args.types:
+                continue
+            names = select_columns(cache.meta["groups"], manifest)
+            for seed in m1.run_seeds(manifest, args.seeds):
+                run_id = f"{name}_s{seed}"
+                if all(run_id in recorders[m].done for m in methods):
+                    continue
+                share = (name, m1.validation_vt(manifest, seed)) if exp == "E2" else None
+                if share in memo:
+                    preds, info = memo[share]
+                    info = {**info, "reused_from_seed": info["computed_seed"]}
+                else:
+                    split, floored = m1.type_split(cache, manifest, seed)
+                    preds = {m: np.full(len(cache.y), np.nan) for m in methods}
+                    per_type = {}
+                    for topology in m1.train_types(manifest, cache, args.types):
+                        rows = cache.type_rows[topology]
+                        part = {k: rows[split[rows] == k] for k in ("train", "validation", "test")}
+                        if part["test"].size == 0:
+                            continue
+                        out, detail = fit_type(cache, names, part, exp == "E2", seed, args)
+                        for m in methods:
+                            preds[m][part["test"]] = out[m]
+                        per_type[topology] = detail
+                    info = {"computed_seed": seed, "validation_floor_types": floored,
+                            "per_type": per_type, "n_features": len(names), "seconds": 0.0}
+                    if share is not None:
+                        memo[share] = (preds, info)
+                rows = scopes.test_rows(name, manifest)
+                mask = scopes.masks(name, manifest)
+                if args.types:
+                    keep = np.isin(cache.types[rows], args.types)
+                    rows, mask = rows[keep], {k: v[keep] for k, v in mask.items()}
+                required = ("all",) + (("primary",) if exp == "E2" else ())
+                for m in methods:
+                    if run_id not in recorders[m].done:
+                        recorders[m].record(run_id, name, manifest, seed, rows, preds[m][rows],
+                                            mask, cache, m1.info_for(info, m), required=required)
+
+
+def test_per_type_runs_extension_keeps_ridge_results(m1_env, monkeypatch) -> None:
+    import plan_v4_m1 as m1
+
+    make, _, _ = m1_env
+    legacy, new = make("ptr_legacy"), make("ptr_new")
+    argv = ("ridge", "--exp", "E1", "E2", "E3", "--seeds", "11", "23", "--types", "INV", "NAND2")
+    with monkeypatch.context() as mp:
+        mp.setattr(m1, "per_type_runs", _legacy_per_type_runs)
+        legacy[0](*argv)
+    new[0](*argv)
+    for method in ("ridge_log_quad", "ridge_log_linear"):
+        for exp in ("E1", "E2", "E3"):
+            old_recs, new_recs = (_records(env[1] / method / f"{exp}.jsonl") for env in (legacy, new))
+            assert len(old_recs) == len(new_recs) > 0
+            for a, b in zip(old_recs, new_recs):
+                a["info"].pop("seconds"), b["info"].pop("seconds")
+                assert a == b, (method, a["run_id"])  # per_type alpha / val MAE / n_columns, scopes
+                assert np.array_equal(_pred(legacy[2], method, a["run_id"]),
+                                      _pred(new[2], method, b["run_id"]), equal_nan=True)

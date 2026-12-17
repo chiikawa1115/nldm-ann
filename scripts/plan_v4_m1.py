@@ -5,6 +5,11 @@ Usage (repo root, conda env nldm-v4):
   python scripts/plan_v4_m1.py ratio                   # M1-04, E2 VT ratio + E3 size scaling
   python scripts/plan_v4_m1.py ridge [--exp E1 E2 E3]  # M1-02
   python scripts/plan_v4_m1.py lgbm  [--exp E1 E2 E3] [--threads N]   # M1-03
+  python scripts/plan_v4_m1.py refcopy                 # M1-06, E2 k=1 copy of the reference VT
+  python scripts/plan_v4_m1.py ridgeplus --val-only --variant A B C  # M1-05 (E2 only), step 1:
+                                                       # compare variants on the validation VT
+  python scripts/plan_v4_m1.py ridgeplus --open-test [--variant C]  # step 2, only after the
+                                                       # main version is locked on step 1
   python scripts/plan_v4_m1.py summary                 # tables + GO checks
 Smoke: add `--types INV NAND2 --seeds 11 --out-root experiments/plan_v4/m1_smoke`.
 
@@ -43,6 +48,7 @@ MANIFEST_DIR = REPO / "experiments/plan_v4/manifests"
 CALIBRATION = REPO / "experiments/plan_v4/E2_calibration_cells.json"
 E2_REGIME = {"SLVT": "extrapolation", "LVT": "interpolation", "RVT": "interpolation",
              "SRAM": "extrapolation"}
+MATCHED_ALL = "matched_all"  # E2: all 167 cells x rows whose point exists at the reference VT
 
 
 # ----------------------------------------------------------------------------- data
@@ -143,8 +149,11 @@ class Scopes:
                                                    float(manifest["heldout_size"]))
         return self._memo[key]
 
-    def masks(self, name: str, manifest: dict) -> dict[str, np.ndarray]:
-        """Boolean masks over the manifest's test rows."""
+    def masks(self, name: str, manifest: dict, extended: bool = False) -> dict[str, np.ndarray]:
+        """Boolean masks over the manifest's test rows. `extended` adds scopes that only some
+        methods report (E2 'matched_all': every cell, rows with a reference-VT counterpart;
+        EXPERIMENT_PLAN Block 2 line 238, used by M1-05 Ridge+). It is off by default so the
+        scopes recorded by M1-01..M1-04 stay exactly as before; the audit asks for it."""
         rows = self.test_rows(name, manifest)
         exp = manifest["experiment"]
         if exp == "E1":
@@ -152,9 +161,12 @@ class Scopes:
         if exp == "E2":
             matched = ~np.isnan(self.e2_reference(name, manifest))
             cells = self.cache.cells[rows]
-            return {"primary": matched & ~np.isin(cells, self.cal_primary),
-                    "all": np.ones(rows.size, bool),
-                    "common_ratio_sensitivity": matched & ~np.isin(cells, self.cal_union)}
+            out = {"primary": matched & ~np.isin(cells, self.cal_primary),
+                   "all": np.ones(rows.size, bool),
+                   "common_ratio_sensitivity": matched & ~np.isin(cells, self.cal_union)}
+            if extended:
+                out[MATCHED_ALL] = matched
+            return out
         if exp == "E3":
             return {"all": np.ones(rows.size, bool),
                     "size_matched": ~np.isnan(self.e3_size_pred(name, manifest))}
@@ -307,12 +319,23 @@ def train_types(manifest: dict, cache: Cache, only: list[str] | None) -> list[st
     return [t for t in types if only is None or t in only]
 
 
-def per_type_runs(args, cache: Cache, scopes: Scopes, methods: list[str], fit_type) -> None:
+def per_type_runs(args, cache: Cache, scopes: Scopes, methods: list[str], fit_type,
+                  prepare=None, required: tuple[str, ...] | None = None,
+                  scope_names: tuple[str, ...] | None = None) -> None:
+    """One model per topology type, two-stage (alpha / config chosen on validation, then refit
+    on train + validation for E2). Optional extensions (all default to the M1-02/M1-03 behaviour):
+      prepare(cache, scopes, name, manifest) -> (fit_kwargs, info_extra): called once per
+          manifest, lazily; fit_kwargs are passed to fit_type, info_extra merged into the run
+          info (plus the run's validation VT for E2);
+      required: scopes that must be fully predicted (default 'all', plus 'primary' for E2);
+      scope_names: the scopes to record, taken from Scopes.masks(..., extended=True)
+          (default: every scope of Scopes.masks)."""
     from plan_v4_train import select_columns
     for exp in args.exp:
         recorders = {m: Recorder(args.out_root, m, exp, args.pred_root) for m in methods}
         for name, manifest in load_manifests([exp]):
             memo: dict = {}
+            prepared = None
             if exp == "E3" and args.types and manifest["topology_type"] not in args.types:
                 continue
             names = select_columns(cache.meta["groups"], manifest)
@@ -328,6 +351,9 @@ def per_type_runs(args, cache: Cache, scopes: Scopes, methods: list[str], fit_ty
                     preds, info = memo[share]
                     info = {**info, "reused_from_seed": info["computed_seed"]}
                 else:
+                    if prepare is not None and prepared is None:
+                        prepared = prepare(cache, scopes, name, manifest)
+                    fit_kwargs = prepared[0] if prepared is not None else {}
                     split, floored = type_split(cache, manifest, seed)
                     preds = {m: np.full(len(cache.y), np.nan) for m in methods}
                     per_type = {}
@@ -336,25 +362,35 @@ def per_type_runs(args, cache: Cache, scopes: Scopes, methods: list[str], fit_ty
                         part = {k: rows[split[rows] == k] for k in ("train", "validation", "test")}
                         if part["test"].size == 0:
                             continue
-                        out, detail = fit_type(cache, names, part, exp == "E2", seed, args)
+                        out, detail = fit_type(cache, names, part, exp == "E2", seed, args,
+                                               **fit_kwargs)
                         for m in methods:
                             preds[m][part["test"]] = out[m]
                         per_type[topology] = detail
                     info = {"computed_seed": seed, "validation_floor_types": floored,
                             "per_type": per_type, "n_features": len(names),
                             "seconds": round(time.perf_counter() - t0, 2)}
+                    if prepared is not None:
+                        info.update(prepared[1])
+                        if exp == "E2":
+                            info["validation_vt"] = validation_vt(manifest, seed)
                     if share is not None:
                         memo[share] = (preds, info)
                 rows = scopes.test_rows(name, manifest)
-                mask = scopes.masks(name, manifest)
+                if scope_names is None:
+                    mask = scopes.masks(name, manifest)
+                else:
+                    full = scopes.masks(name, manifest, extended=True)
+                    mask = {k: full[k] for k in scope_names}
                 if args.types:  # smoke: score only rows of the selected types
                     keep = np.isin(cache.types[rows], args.types)
                     rows, mask = rows[keep], {k: v[keep] for k, v in mask.items()}
-                required = ("all",) + (("primary",) if exp == "E2" else ())
+                req = (("all",) + (("primary",) if exp == "E2" else ())
+                       if required is None else required)
                 for m in methods:
                     if run_id not in recorders[m].done:
                         recorders[m].record(run_id, name, manifest, seed, rows, preds[m][rows],
-                                            mask, cache, info_for(info, m), required=required)
+                                            mask, cache, info_for(info, m), required=req)
 
 
 def info_for(info: dict, method: str) -> dict:
@@ -527,6 +563,220 @@ def cmd_refcopy(args, cache: Cache, scopes: Scopes) -> None:
                    required=("primary",))
 
 
+# ----------------------------------------------------------------------------- M1-05 Ridge+
+
+# LIBMixer-style Ridge+ (adapted, docs/experiment-plan/RIDGEPLUS_SPEC.md). Tier 2: uses the target
+# cell's own delay table at the reference VT, no sample of the held-out VT. With
+# r = signed_log(y) - signed_log(y_ref) and slog_ref = signed_log(y_ref):
+#   A: residual only   (target r,            features = E2 columns)
+#   B: input only      (target signed_log(y), features = E2 columns + slog_ref)
+#   C: both (S15 draft; the default and the intended main version, pending the user's lock)
+# Each variant is recorded as its own method / output directory, ridge_plus_<variant>, so the
+# three never overwrite each other; ridge_plus_C is the main version, A and B are comparisons.
+RIDGE_PLUS_VARIANTS = {"A": (True, False), "B": (False, True), "C": (True, True)}  # (residual, input)
+RIDGE_PLUS_PREFIX = "ridge_plus"
+RIDGE_PLUS_MAIN = "C"
+RIDGE_PLUS_SCOPES = ("primary", "common_ratio_sensitivity", MATCHED_ALL)  # never 'all' (spec 3.6)
+REF_INPUT = "slog_ref"
+
+
+def ridge_plus_method(variant: str) -> str:
+    return f"{RIDGE_PLUS_PREFIX}_{variant}"
+
+
+def is_ridge_plus(method: str) -> bool:
+    return method.startswith(RIDGE_PLUS_PREFIX + "_")
+
+
+def ridgeplus_target(y: np.ndarray, s_ref: np.ndarray, residual: bool) -> np.ndarray:
+    return signed_log(y) - s_ref if residual else signed_log(y)
+
+
+def ridgeplus_restore(u: np.ndarray, s_ref: np.ndarray, residual: bool) -> tuple[np.ndarray, int]:
+    """Model output (signed_log domain) back to ps; LOG_CLIP as in every other Ridge model."""
+    return inverse_signed_log(u + s_ref if residual else u)
+
+
+def ridgeplus_prepare(cache: Cache, scopes: Scopes, name: str, manifest: dict):
+    """Per manifest: y_ref for every cache row, built only from rows of the reference VT (a
+    training VT in every fold and never a validation VT)."""
+    ref_vt = manifest["reference_vt"]
+    if ref_vt == manifest["heldout_vt"]:
+        raise SystemExit(f"{name}: reference VT {ref_vt} is the held-out VT")
+    if ref_vt in {validation_vt(manifest, s) for s in SEEDS}:
+        raise SystemExit(f"{name}: reference VT {ref_vt} can be a validation VT")
+    is_ref = (cache.index["vt_class"] == ref_vt).to_numpy()
+    test = scopes.test_rows(name, manifest)
+    if is_ref[test].any():
+        raise SystemExit(f"{name}: reference-VT rows inside the test rows")
+    y_ref = reference_values(cache.index, cache.y, np.arange(len(cache.y)), ref_vt)
+    info = {"tier": 2, "reference_vt": ref_vt,
+            "reference_match_rate": float(np.isfinite(y_ref[test]).mean()),
+            "main_variant": RIDGE_PLUS_MAIN,
+            "model": "LIBMixer-style Ridge+ (adapted): quad ridge per topology type on signed_log, "
+                     "reference = same point key at reference_vt"}
+    return {"y_ref": y_ref, "is_ref": is_ref}, info
+
+
+def _ridgeplus_block(cache: Cache, names: list[str], rows: np.ndarray, y_ref: np.ndarray,
+                     with_input: bool) -> tuple[np.ndarray, np.ndarray]:
+    """quad design (optionally with slog_ref as an extra 'other' column) and slog_ref."""
+    s_ref = signed_log(y_ref[rows])
+    x, cols = cache.features(rows, names), list(names)
+    if with_input:
+        x, cols = np.column_stack([x, s_ref]), cols + [REF_INPUT]
+    return ridge_design(x, cols, "quad")[0], s_ref
+
+
+def ridgeplus_fit_type(cache: Cache, names: list[str], part: dict, refit: bool, seed: int, args,
+                       y_ref: np.ndarray, is_ref: np.ndarray):
+    """ridge_fit_type's quad branch with the Ridge+ target / input / restore. Train and
+    validation rows without a reference are dropped (counted); test rows without one get NaN.
+    Without part['test'] (--val-only) the stage-1 validation predictions of the matched
+    validation rows are returned instead, and nothing is refit.
+    Memory: the designs with and without slog_ref are both kept when A and C/B run together
+    (about twice ridge_fit_type's peak); run the variants separately if a large type is tight."""
+    matched = {k: v[~np.isnan(y_ref[v])] for k, v in part.items()}
+    dropped = {k: int(part[k].size - matched[k].size) for k in ("train", "validation")}
+    if matched["train"].size == 0 or matched["validation"].size == 0:
+        topology = cache.types[np.concatenate(list(part.values()))[0]]
+        raise SystemExit(f"Ridge+: type {topology}, seed {seed}: no train or validation rows "
+                         f"with a reference (rows {[(k, v.size) for k, v in part.items()]}, "
+                         f"dropped unmatched {dropped})")
+    y = {k: cache.y[matched[k]] for k in ("train", "validation")}
+    cells_val = cache.cells[matched["validation"]]
+    blocks: dict = {}
+    out, detail = {}, {}
+    for variant in args.variant:
+        residual, with_input = RIDGE_PLUS_VARIANTS[variant]
+        method = ridge_plus_method(variant)
+        if with_input not in blocks:
+            blocks[with_input] = {k: _ridgeplus_block(cache, names, r, y_ref, with_input)
+                                  for k, r in matched.items() if r.size}
+        b = blocks[with_input]
+        fit = RidgeFit(b["train"][0], ridgeplus_target(y["train"], b["train"][1], residual))
+        scores = []
+        for alpha in RIDGE_ALPHAS:
+            pred, _ = ridgeplus_restore(fit.predict(b["validation"][0], alpha),
+                                        b["validation"][1], residual)
+            scores.append(macro_mae(cells_val, np.abs(pred - y["validation"])))
+        best = int(np.argmin(scores))
+        alpha = RIDGE_ALPHAS[best]
+        d = {"variant": variant, "residual": residual, "reference_input": with_input,
+             "alpha": alpha, "val_macro_MAE": float(scores[best]),
+             "val_scores": [float(s) for s in scores],
+             "n_train": int(matched["train"].size), "n_val": int(matched["validation"].size),
+             "n_ref_rows_train": int(is_ref[matched["train"]].sum()),
+             "n_dropped_unmatched": dropped}
+        if "test" not in part:  # --val-only: stage 1 only, no test rows touched
+            out[method], _ = ridgeplus_restore(fit.predict(b["validation"][0], alpha),
+                                               b["validation"][1], residual)
+            d.update({"n_columns": int(fit.keep.sum()), "null_dims": fit.null_dims})
+            detail[method] = d
+            continue
+        n_stage2, n_ref_stage2 = d["n_train"], d["n_ref_rows_train"]
+        if refit:
+            fit = RidgeFit(np.vstack([b["train"][0], b["validation"][0]]),
+                           ridgeplus_target(np.concatenate([y["train"], y["validation"]]),
+                                            np.concatenate([b["train"][1], b["validation"][1]]),
+                                            residual))
+            n_stage2 += d["n_val"]
+            n_ref_stage2 += int(is_ref[matched["validation"]].sum())
+        pred = np.full(part["test"].size, np.nan)
+        clipped = 0
+        if "test" in b:
+            have = ~np.isnan(y_ref[part["test"]])
+            pred[have], clipped = ridgeplus_restore(fit.predict(b["test"][0], alpha),
+                                                    b["test"][1], residual)
+        out[method] = pred
+        d.update({"n_columns": int(fit.keep.sum()), "null_dims": fit.null_dims,
+                  "clipped": clipped, "refit_train_plus_validation": refit,
+                  "n_stage2": n_stage2, "n_ref_rows_stage2": n_ref_stage2,
+                  "n_test_unmatched": int(part["test"].size - matched["test"].size)})
+        detail[method] = d
+    return out, detail
+
+
+def cmd_ridgeplus(args, cache: Cache, scopes: Scopes) -> None:
+    """M1-05 (E2 only). Scored on primary / common_ratio_sensitivity / matched_all, never 'all'
+    (rows without a reference have no prediction); 'primary' must be complete.
+    Test gate (spec 3.2, 5.1-1, 5.1-7): the held-out VT is scored only with --open-test, i.e.
+    after the main version was locked on --val-only. Which variants are opened is the user's
+    choice; the gate does not pick one."""
+    if args.exp_given not in (None, ["E2"]):
+        raise SystemExit("ridgeplus runs on E2 only")
+    args.exp = ["E2"]
+    args.variant = list(dict.fromkeys(args.variant))  # de-duplicated, order kept
+    if args.val_only:
+        cmd_ridgeplus_val_only(args, cache, scopes)
+        return
+    if not args.open_test:
+        raise SystemExit("ridgeplus: no test metric before the main version is locked. Compare "
+                         "the variants with `ridgeplus --val-only --variant A B C`, lock the main "
+                         "version, then score the held-out VT with `ridgeplus --open-test "
+                         "--variant <locked>` (spec 5.1-7)")
+    per_type_runs(args, cache, scopes, [ridge_plus_method(v) for v in args.variant],
+                  ridgeplus_fit_type, prepare=ridgeplus_prepare, required=("primary",),
+                  scope_names=RIDGE_PLUS_SCOPES)
+
+
+def cmd_ridgeplus_val_only(args, cache: Cache, scopes: Scopes) -> None:
+    """Variant comparison before the main version is locked (spec 5.1-7): stage 1 only, macro
+    MAE on the validation VT per type and pooled, beside k=1 (copy the reference) on the same
+    validation rows. Never fits, predicts or scores the held-out VT, never reads its labels and
+    writes no result file but one json."""
+    from plan_v4_train import select_columns
+    report = {"purpose": "M1-05 Ridge+ variant comparison on the validation VT only; "
+                         "no test rows used, no test metric computed",
+              "variants": args.variant, "main_variant_default": RIDGE_PLUS_MAIN,
+              "types": args.types, "seeds": args.seeds, "folds": {}}
+    for name, manifest in load_manifests(["E2"]):
+        fit_kwargs, prep_info = ridgeplus_prepare(cache, scopes, name, manifest)
+        y_ref = fit_kwargs["y_ref"]
+        names = select_columns(cache.meta["groups"], manifest)
+        by_vt: dict[str, list[int]] = {}
+        for seed in args.seeds:
+            by_vt.setdefault(validation_vt(manifest, seed), []).append(seed)
+        fold = {"reference_vt": prep_info["reference_vt"], "validation": {}}
+        for valvt, seeds in by_vt.items():
+            seed = seeds[0]
+            split = resolve_split(cache.index, manifest, seed)
+            per_type = {}
+            pooled_rows = []
+            pooled_err: dict[str, list] = {ridge_plus_method(v): [] for v in args.variant}
+            for topology in train_types(manifest, cache, args.types):
+                rows = cache.type_rows[topology]
+                part = {k: rows[split[rows] == k] for k in ("train", "validation")}
+                if part["train"].size == 0 or part["validation"].size == 0:
+                    continue
+                out, detail = ridgeplus_fit_type(cache, names, part, False, seed, args, **fit_kwargs)
+                val_rows = part["validation"][~np.isnan(y_ref[part["validation"]])]
+                y_val = cache.y[val_rows]
+                entry = {"ref_copy_k1_val_macro_MAE":
+                         macro_mae(cache.cells[val_rows], np.abs(y_ref[val_rows] - y_val))}
+                for m, d in detail.items():
+                    entry[m] = d
+                    pooled_err[m].append(np.abs(out[m] - y_val))
+                per_type[topology] = entry
+                pooled_rows.append(val_rows)
+            if not pooled_rows:
+                continue
+            rows = np.concatenate(pooled_rows)
+            cells = cache.cells[rows]
+            overall = {"ref_copy_k1": macro_mae(cells, np.abs(y_ref[rows] - cache.y[rows]))}
+            for m, errs in pooled_err.items():
+                overall[m] = macro_mae(cells, np.concatenate(errs))
+            fold["validation"][valvt] = {"seeds": seeds, "n_val_rows": int(rows.size),
+                                         "n_val_cells": int(len(np.unique(cells))),
+                                         "val_macro_MAE": overall, "per_type": per_type}
+            print(f"[ridgeplus val-only] {name} validation {valvt}: "
+                  + ", ".join(f"{k} {v:.4f}" for k, v in overall.items()), flush=True)
+        report["folds"][name] = fold
+    path = args.val_out or args.out_root / "ridge_plus_val_only.json"
+    write_json(path, json.loads(json.dumps(report, default=_plain)))
+    print(f"[ridgeplus val-only] wrote {path}", flush=True)
+
+
 # ----------------------------------------------------------------------------- summary
 
 SUMMARY_METRICS = ("MAE", "RMSE", "P90RE_pct", "P99RE_pct", "R2")
@@ -638,6 +888,8 @@ def required_scopes(method: str, experiment: str) -> tuple[str, ...]:
     if experiment == "E1":
         return ("all", "l0_tables")
     if experiment == "E2":
+        if is_ridge_plus(method):
+            return RIDGE_PLUS_SCOPES
         if method in ("vt_ratio", REF_COPY):
             return ("primary", "common_ratio_sensitivity")
         if method in RATIO_VARIANTS:
@@ -667,6 +919,8 @@ def audit_records(records: list[dict], cache: Cache | None, args) -> tuple[list[
         for scope in required_scopes(r["method"], r["experiment"]):
             if r["scopes"].get(scope) is None:
                 problems.append(f"{r['method']} {r['run_id']}: required scope {scope} missing")
+        if is_ridge_plus(r["method"]) and "all" in r["scopes"]:
+            problems.append(f"{r['method']} {r['run_id']}: Ridge+ must not report the 'all' scope")
         for scope, m in r["scopes"].items():
             if m is None:
                 continue
@@ -685,9 +939,17 @@ def audit_records(records: list[dict], cache: Cache | None, args) -> tuple[list[
     for key, n in expected_runs().items():
         if found.get(key, 0) != n:
             problems.append(f"{key[0]} {key[1]}: {found.get(key, 0)} of {n} runs")
-    if found.get((REF_COPY, "E2"), 0) not in (0, len(load_manifests(["E2"]))):
-        problems.append(f"{REF_COPY} E2: {found[(REF_COPY, 'E2')]} of "
-                        f"{len(load_manifests(['E2']))} runs")
+    # Optional until run (M1-06 ref_copy, M1-05 ridge_plus_<variant>); complete once present.
+    n_e2 = len(load_manifests(["E2"]))
+    optional = {(REF_COPY, "E2"): n_e2}
+    optional.update({(ridge_plus_method(v), "E2"): n_e2 * len(SEEDS) for v in RIDGE_PLUS_VARIANTS})
+    for key, n in optional.items():
+        if found.get(key, 0) not in (0, n):
+            problems.append(f"{key[0]} {key[1]}: {found[key]} of {n} runs")
+    problems += [f"{m} {e}: Ridge+ is an E2-only method" for (m, e) in found
+                 if is_ridge_plus(m) and e != "E2"]
+    problems += [f"{m} {e}: unknown Ridge+ variant" for (m, e) in found
+                 if is_ridge_plus(m) and (m, "E2") not in optional]
     if cache is None:
         return problems, 0, clipped
     scopes = Scopes(cache)
@@ -708,7 +970,7 @@ def audit_records(records: list[dict], cache: Cache | None, args) -> tuple[list[
         cal = _calibration_cells(r["method"])
         if cal and np.isfinite(pred[np.isin(cache.cells[rows], cal)]).any():
             problems.append(f"{tag}: calibration cells have saved predictions")
-        masks = scopes.masks(r["manifest"], manifest)
+        masks = scopes.masks(r["manifest"], manifest, extended=True)
         for scope, m in r["scopes"].items():
             if m is None:
                 continue
@@ -767,7 +1029,11 @@ def cmd_summary(args, cache: Cache | None) -> None:
              "Hence E2 `macro_MAE` above weights the two validation VTs 3:2, and `macro_MAE_sd` "
              "is the spread between those two results (the choice of validation VT), not "
              "seed variance; do not set it beside a seed SD. Equal-weight table at the end.",
-             "`M1 SUMMARY PASS` covers M1-01..M1-04 only; M1 GO also needs M1-05 Ridge+.", ""]
+             "`M1 SUMMARY PASS` covers M1-01..M1-04 only; M1 GO also needs M1-05 Ridge+.",
+             "Tier 2 (optional until run): `ref_copy` (M1-06, k=1) and `ridge_plus_<A|B|C>` "
+             "(M1-05, E2 only; C = main version, A/B = variant comparison). Both are scored on "
+             "`primary`, `common_ratio_sensitivity` and Ridge+ also on `matched_all` (all cells, "
+             "rows with a reference), never on `all`.", ""]
     cols = ["method", "experiment", "scope", "regime", "seeds", "folds", "macro_MAE",
             "macro_MAE_sd", "micro_MAE", "macro_P90RE_pct", "macro_P99RE_pct", "macro_R2"]
     lines.append("| " + " | ".join(cols) + " |")
@@ -794,8 +1060,22 @@ def cmd_summary(args, cache: Cache | None) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("command", choices=("lut", "ridge", "lgbm", "ratio", "refcopy", "summary"))
-    parser.add_argument("--exp", nargs="+", default=["E1", "E2", "E3"], choices=("E1", "E2", "E3"))
+    parser.add_argument("command", choices=("lut", "ridge", "lgbm", "ratio", "refcopy", "ridgeplus",
+                                            "summary"))
+    parser.add_argument("--exp", nargs="+", default=None, choices=("E1", "E2", "E3"),
+                        help="default E1 E2 E3 (ridgeplus: E2 only)")
+    parser.add_argument("--variant", nargs="+", default=[RIDGE_PLUS_MAIN],
+                        choices=tuple(RIDGE_PLUS_VARIANTS),
+                        help="ridgeplus: A residual only, B reference input only, C both "
+                             "(default, main version); each goes to ridge_plus_<variant>/")
+    parser.add_argument("--val-only", action="store_true",
+                        help="ridgeplus: stage-1 validation-VT comparison only; no test rows, "
+                             "no test metric, no result files besides one json")
+    parser.add_argument("--open-test", action="store_true",
+                        help="ridgeplus: score the held-out VT; only after the main version is "
+                             "locked on --val-only (spec 5.1-7)")
+    parser.add_argument("--val-out", type=Path, default=None,
+                        help="ridgeplus --val-only output (default <out-root>/ridge_plus_val_only.json)")
     parser.add_argument("--seeds", nargs="+", type=int, default=list(SEEDS))
     parser.add_argument("--types", nargs="+", default=None, help="smoke runs only")
     parser.add_argument("--threads", type=int, default=0, help="LightGBM threads (0 = all)")
@@ -805,6 +1085,13 @@ def main() -> None:
     parser.add_argument("--pred-root", type=Path, default=None)
     parser.add_argument("--no-recheck", action="store_true", help="summary without the cache")
     args = parser.parse_args()
+    args.exp_given = args.exp
+    if args.exp is None:
+        args.exp = ["E1", "E2", "E3"]
+    if args.val_only and args.command != "ridgeplus":
+        raise SystemExit("--val-only is a ridgeplus option")
+    if args.open_test and (args.command != "ridgeplus" or args.val_only):
+        raise SystemExit("--open-test is a ridgeplus option and excludes --val-only")
     if args.pred_root is None:
         args.pred_root = args.cache_dir / "m1_preds" / args.out_root.name
     if bad := set(args.seeds) - set(SEEDS):
@@ -816,7 +1103,7 @@ def main() -> None:
     cache = Cache(args.cache_dir, args.cache_stem)
     scopes = Scopes(cache)
     {"lut": cmd_lut, "ridge": cmd_ridge, "lgbm": cmd_lgbm, "ratio": cmd_ratio,
-     "refcopy": cmd_refcopy}[args.command](args, cache, scopes)
+     "refcopy": cmd_refcopy, "ridgeplus": cmd_ridgeplus}[args.command](args, cache, scopes)
     print(f"[done] {args.command} {time.perf_counter() - t0:.0f}s peak_rss={peak_memory_gb()}",
           flush=True)
 
