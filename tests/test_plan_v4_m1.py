@@ -431,3 +431,58 @@ def test_e2_equal_weight_table_skips_seed_free_methods() -> None:
     frame = _e2_summary_rows([("LVT", "interp", -1, None, 3.0)])
     per_fold, per_regime = m1.summarize_e2_equal_valvt(frame)
     assert per_fold.empty and per_regime.empty
+
+
+def test_ref_copy_is_reference_vt_delay_and_ignores_heldout_labels(m1_env) -> None:
+    """M1-06: prediction == same point's delay at the reference VT (checked with an independent
+    pandas merge); poisoning the held-out VT's labels must not move it; no 'all' scope."""
+    make, index, y = m1_env
+    poison = (index["vt_class"] == "SLVT").to_numpy()
+
+    def y_edit(_, yy):
+        yy[poison] += 1000.0
+        return yy
+
+    clean, poisoned = make("rc_clean"), make("rc_poisoned", y_edit=y_edit)
+    for run, out, preds in (clean, poisoned):
+        run("refcopy")
+    recs = {r["heldout_vt"]: r for r in _records(clean[1] / "ref_copy" / "E2.jsonl")}
+    assert len(recs) == 4
+    for r in recs.values():
+        assert set(r["scopes"]) == {"primary", "common_ratio_sensitivity"}  # never 'all'
+        assert r["info"]["tier"] == 2 and r["seed"] is None
+    # same predictions whatever the held-out VT's labels are
+    assert np.array_equal(_pred(clean[2], "ref_copy", "E2_SLVT"),
+                          _pred(poisoned[2], "ref_copy", "E2_SLVT"), equal_nan=True)
+
+    # independent recomputation: reference VT is RVT, or LVT when RVT is held out
+    from plan_v4_baselines import POINT_KEY
+    for vt, ref_vt in (("SLVT", "RVT"), ("LVT", "RVT"), ("SRAM", "RVT"), ("RVT", "LVT")):
+        saved = np.load(clean[2] / "ref_copy" / f"{recs[vt]['run_id']}.npz")
+        rows, pred = saved["rows"], saved["pred"]
+        assert (index["vt_class"].to_numpy()[rows] == vt).all()
+        ref = index[index["vt_class"] == ref_vt].assign(y_ref=y[(index["vt_class"] == ref_vt).to_numpy()])
+        expected = (index.iloc[rows][POINT_KEY].merge(ref[POINT_KEY + ["y_ref"]], on=POINT_KEY,
+                                                      how="left")["y_ref"].to_numpy())
+        assert np.array_equal(np.isnan(pred), np.isnan(expected)), vt
+        assert np.allclose(pred, expected, rtol=1e-6, equal_nan=True), vt  # cache is float32
+    assert recs["RVT"]["info"]["reference_match_rate"] < 1.0
+    assert recs["SLVT"]["info"]["reference_match_rate"] == 1.0
+
+
+def test_summary_treats_ref_copy_as_optional_but_complete_when_present(m1_env) -> None:
+    make, _, _ = m1_env
+    run, out, _ = make("rc_summary")
+    run("lut"); run("ratio"); run("ridge"); run("lgbm", "--threads", "1")
+    run("summary")  # passes without M1-06
+    assert json.loads((out / "summary.json").read_text(encoding="utf-8"))["problems"] == []
+    run("refcopy")
+    run("summary")
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert summary["problems"] == []
+    assert any(row["method"] == "ref_copy" for row in summary["table"])
+    (out / "ref_copy" / "E2.jsonl").write_text(
+        "\n".join((out / "ref_copy" / "E2.jsonl").read_text(encoding="utf-8").splitlines()[:3]) + "\n",
+        encoding="utf-8")  # one run missing -> must FAIL
+    with pytest.raises(SystemExit):
+        run("summary")

@@ -504,6 +504,29 @@ def cmd_ratio(args, cache: Cache, scopes: Scopes) -> None:
                    info, required=("size_matched",))
 
 
+# ----------------------------------------------------------------------------- M1-06 copy reference
+
+def cmd_refcopy(args, cache: Cache, scopes: Scopes) -> None:
+    """Tier 2 floor: predict the held-out VT's delay as the same point's delay at the reference VT
+    (k = 1, no calibration cells, no fitting). Deterministic, identical for every seed. Scored on
+    the same 'primary' (163 cells) and 'common_ratio_sensitivity' scopes as vt_ratio so the two
+    can be paired cell by cell; never on 'all' (rows without a reference are NaN)."""
+    rec = Recorder(args.out_root, REF_COPY, "E2", args.pred_root)
+    for name, manifest in load_manifests(["E2"]):
+        if name in rec.done:
+            continue
+        rows = scopes.test_rows(name, manifest)
+        pred = scopes.e2_reference(name, manifest).copy()
+        masks = scopes.masks(name, manifest)
+        use = {k: masks[k] for k in ("primary", "common_ratio_sensitivity")}
+        info = {"tier": 2, "reference_vt": manifest["reference_vt"],
+                "reference_match_rate": float(np.isfinite(pred).mean()),
+                "model": "delay(heldout VT) := delay(reference VT) at the same point key",
+                "note": "deterministic; identical for every seed"}
+        rec.record(name, name, manifest, None, rows, pred, use, cache, info,
+                   required=("primary",))
+
+
 # ----------------------------------------------------------------------------- summary
 
 SUMMARY_METRICS = ("MAE", "RMSE", "P90RE_pct", "P99RE_pct", "R2")
@@ -607,6 +630,7 @@ def expected_runs() -> dict[tuple[str, str], int]:
 
 RATIO_VARIANTS = ("vt_ratio", "vt_ratio_sens_two_per_family", "vt_ratio_sens_x1_drive",
                   "vt_ratio_sens_single_inv")
+REF_COPY = "ref_copy"  # M1-06; optional in the summary until it has been run
 
 
 def required_scopes(method: str, experiment: str) -> tuple[str, ...]:
@@ -614,7 +638,7 @@ def required_scopes(method: str, experiment: str) -> tuple[str, ...]:
     if experiment == "E1":
         return ("all", "l0_tables")
     if experiment == "E2":
-        if method == "vt_ratio":
+        if method in ("vt_ratio", REF_COPY):
             return ("primary", "common_ratio_sensitivity")
         if method in RATIO_VARIANTS:
             return ("common_ratio_sensitivity",)
@@ -661,6 +685,9 @@ def audit_records(records: list[dict], cache: Cache | None, args) -> tuple[list[
     for key, n in expected_runs().items():
         if found.get(key, 0) != n:
             problems.append(f"{key[0]} {key[1]}: {found.get(key, 0)} of {n} runs")
+    if found.get((REF_COPY, "E2"), 0) not in (0, len(load_manifests(["E2"]))):
+        problems.append(f"{REF_COPY} E2: {found[(REF_COPY, 'E2')]} of "
+                        f"{len(load_manifests(['E2']))} runs")
     if cache is None:
         return problems, 0, clipped
     scopes = Scopes(cache)
@@ -767,7 +794,7 @@ def cmd_summary(args, cache: Cache | None) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("command", choices=("lut", "ridge", "lgbm", "ratio", "summary"))
+    parser.add_argument("command", choices=("lut", "ridge", "lgbm", "ratio", "refcopy", "summary"))
     parser.add_argument("--exp", nargs="+", default=["E1", "E2", "E3"], choices=("E1", "E2", "E3"))
     parser.add_argument("--seeds", nargs="+", type=int, default=list(SEEDS))
     parser.add_argument("--types", nargs="+", default=None, help="smoke runs only")
@@ -788,8 +815,8 @@ def main() -> None:
         return
     cache = Cache(args.cache_dir, args.cache_stem)
     scopes = Scopes(cache)
-    {"lut": cmd_lut, "ridge": cmd_ridge, "lgbm": cmd_lgbm, "ratio": cmd_ratio}[args.command](
-        args, cache, scopes)
+    {"lut": cmd_lut, "ridge": cmd_ridge, "lgbm": cmd_lgbm, "ratio": cmd_ratio,
+     "refcopy": cmd_refcopy}[args.command](args, cache, scopes)
     print(f"[done] {args.command} {time.perf_counter() - t0:.0f}s peak_rss={peak_memory_gb()}",
           flush=True)
 
