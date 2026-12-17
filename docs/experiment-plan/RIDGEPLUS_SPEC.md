@@ -33,7 +33,8 @@
 - **residual**〔原文〕：mixing layers 的輸出學「與 reference 值的差」，最終預測＝輸出＋存起來的 reference 值（§3.2）；§3.2.1 稱之為 `additional residual connection`，與 §4.2.1 標題用詞相同。
 - **輸入**〔原文〕：目標 PVT 條件＋一份 foundry 提供的 reference library（Fig. 2 caption）；Fig. 1 圖內標籤有 `Select 1 Corner`。推論時不需目標條件的樣本。
 - **損失**〔原文〕：MSE，式 (1) 結構為 L = (1/N) Σ (F(x_i;θ) − y_i)²。各抽取版本對式 (1) 的辨識程度不一，**符號細節須對照 PDF**；式 (1) 看不出殘差或 log 所在的域。
-- **Fig. 2**：只抽到標籤（`Variation Learning`、`+`、`Final Prediction` 等），**連線結構未辨識，須對照 PDF**。
+- **Fig. 2**（使用者 2026-12-17 人工對照 PDF 第 3 頁）：PVT 與 reference library 同為輸入；reference 值在 prediction 前一步才加回去（殘差連接）；殘差分支經過 2D batch normalization（屬 LIBMixer 網路本體，線性 Ridge+ 沒有這一步，論文列為差異）。因此 LIBMixer 本體相當於「輸入含 reference＋輸出加回 reference」。**Ridge+ 是否同樣把 reference 當輸入，原文仍未寫**；殘差所在的域圖上也看不出來。
+- **Table 5**（使用者 2026-12-17 人工核對）：Timing 欄 MAPE 1.77／0.24／0.11、R² 0.3870／0.8516／0.9967 與上列一致。
 
 ### 2.3 實驗設定（與比較相關者）
 
@@ -176,7 +177,7 @@
 
 ### 6.2 須對照 PDF
 
-1. Fig. 2 的連線：residual 加回的位置、Ridge+ 是否可能也以 reference 為輸入（影響 6.1 第 1、2 點）。
+1. ~~Fig. 2 的連線~~（已由使用者核對：reference 在 prediction 前加回，殘差分支有 2D batch norm，PVT＋reference 同為輸入）。仍未知：Ridge+ 是否也以 reference 為輸入。預設採變體 C（最貼近 LIBMixer 本體），A／B 作驗證 VT 比較；殘差域維持 signed_log 並標為詮釋。
 2. 式 (1) 的完整符號（各抽取版本辨識程度不一）。
 3. §3.2／§3.2.1 是否有任何字句交代殘差或 log 的域。
 4. Table 3、4、5 數值（全部來自文字抽取後逐欄對位）；Table 5 粗體位置。
