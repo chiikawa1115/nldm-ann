@@ -1,0 +1,23 @@
+[cache] features_79ae211cec38_cd58daca32de rows=5,978,980 cols=68
+[ridge_plus_A] E2_LVT_s11 primary: macro MAE 4.4251 ps, micro MAE 4.3953 ps, P99RE 37.63%
+[cache] features_79ae211cec38_cd58daca32de rows=5,978,980 cols=68
+[ridge_plus_A] E2_LVT_s23 primary: macro MAE 4.3278 ps, micro MAE 4.4068 ps, P99RE 39.43%
+[ridge_plus_A] E2_LVT_s37 primary: macro MAE 4.4251 ps, micro MAE 4.3953 ps, P99RE 37.63%
+[ridge_plus_A] E2_LVT_s53 primary: macro MAE 4.3278 ps, micro MAE 4.4068 ps, P99RE 39.43%
+[ridge_plus_A] E2_LVT_s71 primary: macro MAE 4.4251 ps, micro MAE 4.3953 ps, P99RE 37.63%
+[ridge_plus_A] E2_RVT_s11 primary: macro MAE 3.9483 ps, micro MAE 3.7919 ps, P99RE 31.19%
+[ridge_plus_A] E2_RVT_s23 primary: macro MAE 4.0290 ps, micro MAE 3.8449 ps, P99RE 31.03%
+[ridge_plus_A] E2_RVT_s37 primary: macro MAE 3.9483 ps, micro MAE 3.7919 ps, P99RE 31.19%
+[ridge_plus_A] E2_RVT_s53 primary: macro MAE 4.0290 ps, micro MAE 3.8449 ps, P99RE 31.03%
+[ridge_plus_A] E2_RVT_s71 primary: macro MAE 3.9483 ps, micro MAE 3.7919 ps, P99RE 31.19%
+[ridge_plus_A] E2_SLVT_s11 primary: macro MAE 6.4097 ps, micro MAE 6.5660 ps, P99RE 113.34%
+[ridge_plus_A] E2_SLVT_s23 primary: macro MAE 6.6446 ps, micro MAE 6.8207 ps, P99RE 138.44%
+[ridge_plus_A] E2_SLVT_s37 primary: macro MAE 6.4097 ps, micro MAE 6.5660 ps, P99RE 113.34%
+[ridge_plus_A] E2_SLVT_s53 primary: macro MAE 6.6446 ps, micro MAE 6.8207 ps, P99RE 138.44%
+[ridge_plus_A] E2_SLVT_s71 primary: macro MAE 6.4097 ps, micro MAE 6.5660 ps, P99RE 113.34%
+[ridge_plus_A] E2_SRAM_s11 primary: macro MAE 15.8146 ps, micro MAE 15.8211 ps, P99RE 54.73%
+[ridge_plus_A] E2_SRAM_s23 primary: macro MAE 16.4272 ps, micro MAE 16.0991 ps, P99RE 45.99%
+[ridge_plus_A] E2_SRAM_s37 primary: macro MAE 15.8146 ps, micro MAE 15.8211 ps, P99RE 54.73%
+[ridge_plus_A] E2_SRAM_s53 primary: macro MAE 16.4272 ps, micro MAE 16.0991 ps, P99RE 45.99%
+[ridge_plus_A] E2_SRAM_s71 primary: macro MAE 15.8146 ps, micro MAE 15.8211 ps, P99RE 54.73%
+[done] ridgeplus 1754s peak_rss=9.34GB

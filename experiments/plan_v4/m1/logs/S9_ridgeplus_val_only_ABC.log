@@ -1,0 +1,11 @@
+[cache] features_79ae211cec38_cd58daca32de rows=5,978,980 cols=68
+[ridgeplus val-only] E2_LVT validation SLVT: ref_copy_k1 30.3188, ridge_plus_A 8.0619, ridge_plus_B 8.3971, ridge_plus_C 8.0777
+[ridgeplus val-only] E2_LVT validation SRAM: ref_copy_k1 28.1172, ridge_plus_A 14.7395, ridge_plus_B 15.8889, ridge_plus_C 14.7620
+[ridgeplus val-only] E2_RVT validation SLVT: ref_copy_k1 11.1142, ridge_plus_A 6.0426, ridge_plus_B 6.3181, ridge_plus_C 6.0876
+[ridgeplus val-only] E2_RVT validation SRAM: ref_copy_k1 47.3506, ridge_plus_A 21.9568, ridge_plus_B 23.4474, ridge_plus_C 21.9835
+[ridgeplus val-only] E2_SLVT validation LVT: ref_copy_k1 19.2346, ridge_plus_A 5.1977, ridge_plus_B 5.1915, ridge_plus_C 5.2018
+[ridgeplus val-only] E2_SLVT validation SRAM: ref_copy_k1 28.1172, ridge_plus_A 10.8746, ridge_plus_B 11.3453, ridge_plus_C 10.8672
+[ridgeplus val-only] E2_SRAM validation SLVT: ref_copy_k1 30.3188, ridge_plus_A 4.9815, ridge_plus_B 5.0881, ridge_plus_C 4.9450
+[ridgeplus val-only] E2_SRAM validation LVT: ref_copy_k1 19.2346, ridge_plus_A 3.2745, ridge_plus_B 3.4485, ridge_plus_C 3.2815
+[ridgeplus val-only] wrote F:\nldm-ann-work\m1_tier2\ridge_plus_val_only_ABC.json
+[done] ridgeplus 2768s peak_rss=8.49GB

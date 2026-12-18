@@ -1,0 +1,6 @@
+[cache] features_79ae211cec38_cd58daca32de rows=5,978,980 cols=68
+[ref_copy] E2_LVT primary: macro MAE 19.2336 ps, micro MAE 20.9062 ps, P99RE 106.51%
+[ref_copy] E2_RVT primary: macro MAE 19.2336 ps, micro MAE 20.9062 ps, P99RE 48.63%
+[ref_copy] E2_SLVT primary: macro MAE 30.3048 ps, micro MAE 32.8458 ps, P99RE 359.02%
+[ref_copy] E2_SRAM primary: macro MAE 28.1228 ps, micro MAE 30.1472 ps, P99RE 47.34%
+[done] refcopy 118s peak_rss=3.89GB

@@ -1,6 +1,49 @@
 # NLDM-ANN 專案接力指南 (AGY Handoff)
 
-## 最新接續點：Plan v4 M1（M1-01 ~ M1-04 Baselines）100% 完工並通過 GO 驗證（2026-12-11 01:07）
+## 最新接續點：Plan v4 M1（M1-01 ~ M1-06，含鎖定版 M1-05 `ridge_plus_A`）全數完工並通過 1,341 Runs GO 驗證；Fable 46/46 桌機驗證報告入庫（2026-12-18 23:45）
+
+- **Git 分支 / Commit**：`plan-v4`（基線 `d3cf633`，零修改任何程式碼與凍結檔；本輪 M1-06 `ref_copy`、鎖定版 M1-05 `ridge_plus_A`、`summary.{json,md}`、`ridge_plus_val_only.json`、`docs/review/FABLE_REVIEW_VERIFY_RESULT_agy_2026-12-18.md` 與本 `HANDOFF.md` 已同步入庫並推至 `origin/plan-v4`）。
+- **硬體 / Python 環境**：`F:\ana\envs\nldm-v4\python.exe`（conda `nldm-v4`，GTX 1070 8GB，Ryzen 5 2600X，Windows 32 GB RAM；快取位於 `F:\nldm-ann-work\data\cache\plan_v4`）。
+- **GO 驗證結果**：**`M1 SUMMARY PASS`**（**`1,341` runs** 全數由 `F:\nldm-ann-work\data\cache\plan_v4\m1_preds\m1\` 已存 `.npz` 預測檔重算 MAE 吻合、無非有限值、**`clipped_predictions = 0`**、所有提交單檔 `< 5 MB`）。
+
+### 本輪已完成成果總覽
+
+1. **桌機全套 `pytest`（PASS）**：
+   - `plan_v4` 5 個測試檔（`test_plan_v4_{m1,metrics,train,w1,w2}.py`）：**`101 passed in 533.00s`**（`bf8247b` 88 ＋ `8912150` refcopy 2 ＋ `d3cf633` ridgeplus 11 = 101）。
+   - `tests/test_cached_pipeline.py`：**`5 passed in 57.66s`**（含 6 個凍結檔檢查 `test_frozen_sources_and_baseline_untouched` `1 passed`）。
+2. **M1-06 `ref_copy`（Tier 2 下限 `k=1` 照抄 reference VT，4/4 折完工）**：
+   - 耗時 `118s`，`peak_rss=3.89GB`，已同步至 `experiments/plan_v4/m1/ref_copy/`（預測檔在 `F:\nldm-ann-work\data\cache\plan_v4\m1_preds\m1\ref_copy\`）。
+   - `primary` Macro MAE：內插 **`19.2336 ps`**（R² `0.8622`）｜外插 **`29.2138 ps`**（R² `0.6403`，P99RE `203.18%`）。
+3. **M1-05 `ridge_plus_A`（LIBMixer 式 Ridge+，先 `--val-only` 比較 A/B/C、由使用者鎖定變體 A 後開 `--open-test`）**：
+   - **驗證階段（`--val-only --variant A B C`，留存於 `experiments/plan_v4/m1/ridge_plus_val_only.json`）**：688 組耗時 `2768s`、`peak_rss=8.49GB`，4 折等權 `val_macro_MAE`：`ref_copy_k1` `26.7258` ｜ **`A`（純殘差）`9.3911`** ｜ `B`（純輸入）`9.8906` ｜ **`C`（兩者）`9.4008`** ps（實證增益確實來自殘差連接，且 A 最貼合 LIBMixer §4.1.3 原文並於驗證微幅領先，使用者鎖定 **變體 A**）。
+   - **正式測試（`--open-test --variant A`，20/20 runs 完工）**：4 執行緒續跑段 `1754s`、`peak_rss=9.34GB`（註：未限執行緒時 OpenBLAS 12 執行緒競爭會慢 6–8 倍，後續 CPU 密集矩陣腳本建議固定 `OMP/MKL/OPENBLAS_NUM_THREADS=4`），已同步至 `experiments/plan_v4/m1/ridge_plus_A/`（預測檔在 `F:\nldm-ann-work\data\cache\plan_v4\m1_preds\m1\ridge_plus_A\`）。
+   - `primary` 正式成績：
+     - **內插**：Macro MAE **`4.1834`（等權 `4.1826`）ps**、Micro MAE `4.1065 ps`、P99RE **`34.74%`**（全基準最低！）、Macro R² **`0.9906`**（`LVT 4.3765`、`RVT 3.9887` ps）。
+     - **外插**：Macro MAE **`11.2816`（等權 `11.3240`）ps**、Micro MAE `11.3001 ps`、P99RE **`87.31%`**（全基準最低！）、Macro R² **`0.9503`**（`SLVT 6.5272`、`SRAM 16.1209` ps）。
+4. **`docs/review/AGY_VERIFY_FABLE_REVIEW_2026-12-17.md` 桌機驗證（46 / 46 細項 100% 完工並入庫）**：
+   - 完整報告已同步至 [`docs/review/FABLE_REVIEW_VERIFY_RESULT_agy_2026-12-18.md`](docs/review/FABLE_REVIEW_VERIFY_RESULT_agy_2026-12-18.md)（F 槽備份：`F:\nldm-ann-work\verify_2026-12-17\AGY_PARALLEL_REPORT_2026-12-18.md`）。
+   - 最終統計：**27 PASS / 6 FAIL / 13 待確認**（第一節 `V-X1..V-X9` **9/9 全數 PASS**；6 FAIL 為 `V-F1`、`V-D2`、`V-D6`、`V-L4`、`V-L5/B8`、`V-L5/B9`；13 待確認全為桌機無筆電 `.gitignore` PDF／`reports/`）。
+
+### E2 跨 VT 主表全量基準對照（`primary` scope，Macro MAE 單位 ps）
+
+| Tier | Method | 內插 MAE (3:2 / 等權) | 外插 MAE (3:2 / 等權) | 內插 P99RE (%) | 外插 P99RE (%) | 內插 R² | 外插 R² |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Tier 1 (無 ref) | `ridge_log_quad` | 8.4929 / 8.5193 | 13.6442 / 13.6431 | 45.26 | 108.01 | 0.9553 | 0.9134 |
+| Tier 1 (無 ref) | `ridge_log_linear` | 15.2139 / 15.2157 | 19.3107 / 19.3154 | 63.08 | 118.25 | 0.8786 | 0.8291 |
+| Tier 1 (無 ref) | `lgbm` | 19.2347 / 19.2349 | 21.0183 / 21.3686 | 76.90 | 98.06 | 0.8621 | 0.8674 |
+| Tier 2 (有 ref, 零校準) | `ref_copy` (`k=1`) | 19.2336 | 29.2138 | 77.57 | 203.18 | 0.8622 | 0.6403 |
+| Tier 2 (有 ref, 零校準) | **`ridge_plus_A`** | **4.1834 / 4.1826** | **11.2816 / 11.3240** | **34.74** | **87.31** | **0.9906** | **0.9503** |
+| Tier 3 (有 ref + 4 校準) | `vt_ratio` | **3.4725** | **5.8365** | 52.14 | 126.95 | 0.9937 | 0.9823 |
+
+### 下一步（待筆電端審閱後推進 M2）
+
+1. 筆電端檢閱 [`docs/review/FABLE_REVIEW_VERIFY_RESULT_agy_2026-12-18.md`](docs/review/FABLE_REVIEW_VERIFY_RESULT_agy_2026-12-18.md) 修正 6 條 FAIL（`V-F1` 跨 scope 數字、`V-D2`/`V-D6` 計畫與 Tracker 同步更新 M1-05/M1-06 為 `DONE`、`V-L4`/`B8`/`B9` 書目更正）並敲定 S3 與第六節剩餘待決項。
+2. 實作 **M2-00（MLP 測試預測彙總器）**，隨後於本台 GTX 1070 桌機進行 **H0 計時試跑（含最大 type `AO333`/`OA333` 與兩段式 refit）**，正式啟動 **M2-02（E1）與 M2-05（E2）L1 MLP 主線**。
+3. **避坑提醒**：`git pull`/`push` 務必使用 `"C:\Program Files\Git\cmd\git.exe"`；CPU 密集線性代數任務請設 `OMP/MKL/OPENBLAS_NUM_THREADS=4`；嚴守 6 個凍結檔與大檔不進 git 規範。
+
+---
+
+## 歷史接續點：Plan v4 M1（M1-01 ~ M1-04 Baselines）100% 完工並通過 GO 驗證（2026-12-11 01:07）
 
 - **Git 分支 / Commit**：`plan-v4` @ `7518440`（`exp(plan-v4): M1 baselines (LUT, Ridge-log, LightGBM, ratio scaling)`，全程在 F 槽執行、零修改程式碼，已同步並推至 `origin/plan-v4`）
 - **執行手冊與總表**：[PLAN_v4_M1_RUNBOOK_2026-12-05.md](docs/PLAN_v4_M1_RUNBOOK_2026-12-05.md)、[summary.md](experiments/plan_v4/m1/summary.md)、[summary.json](experiments/plan_v4/m1/summary.json)、[M1 基準分析與詳細數值報告](docs/RESULTS_PLAN_v4_M1_BASELINES_ANALYSIS_2026-12-11.md)

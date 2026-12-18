@@ -1,7 +1,7 @@
 {
   "clipped_predictions": [],
   "problems": [],
-  "runs_rechecked": 1317,
+  "runs_rechecked": 1341,
   "table": [
     {
       "experiment": "E1",
@@ -226,6 +226,62 @@
       "regime": "all",
       "scope": "l0_tables",
       "seeds": 5
+    },
+    {
+      "experiment": "E2",
+      "folds": 2,
+      "macro_MAE": 29.4663928803,
+      "macro_MAE_sd": null,
+      "macro_P90RE_pct": 59.3489228589,
+      "macro_P99RE_pct": 201.9573141744,
+      "macro_R2": 0.6388999332,
+      "method": "ref_copy",
+      "micro_MAE": 31.5463047912,
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity",
+      "seeds": 1
+    },
+    {
+      "experiment": "E2",
+      "folds": 2,
+      "macro_MAE": 19.4048265916,
+      "macro_MAE_sd": null,
+      "macro_P90RE_pct": 35.4901398035,
+      "macro_P99RE_pct": 76.8542080584,
+      "macro_R2": 0.8616497501,
+      "method": "ref_copy",
+      "micro_MAE": 20.9407750586,
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity",
+      "seeds": 1
+    },
+    {
+      "experiment": "E2",
+      "folds": 2,
+      "macro_MAE": 29.213800359,
+      "macro_MAE_sd": null,
+      "macro_P90RE_pct": 59.5543917279,
+      "macro_P99RE_pct": 203.182275219,
+      "macro_R2": 0.6402731722,
+      "method": "ref_copy",
+      "micro_MAE": 31.4964915269,
+      "regime": "extrapolation",
+      "scope": "primary",
+      "seeds": 1
+    },
+    {
+      "experiment": "E2",
+      "folds": 2,
+      "macro_MAE": 19.233626399,
+      "macro_MAE_sd": null,
+      "macro_P90RE_pct": 35.5804233898,
+      "macro_P99RE_pct": 77.5741537381,
+      "macro_R2": 0.8622355933,
+      "method": "ref_copy",
+      "micro_MAE": 20.9062494417,
+      "regime": "interpolation",
+      "scope": "primary",
+      "seeds": 1
     },
     {
       "experiment": "E1",
@@ -564,6 +620,90 @@
       "seeds": 5
     },
     {
+      "experiment": "E2",
+      "folds": 2,
+      "macro_MAE": 11.3623464809,
+      "macro_MAE_sd": 0.2266683711,
+      "macro_P90RE_pct": 27.356998505,
+      "macro_P99RE_pct": 86.909654207,
+      "macro_R2": 0.950395395,
+      "method": "ridge_plus_A",
+      "micro_MAE": 11.3137613778,
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity",
+      "seeds": 5
+    },
+    {
+      "experiment": "E2",
+      "folds": 2,
+      "macro_MAE": 4.2155986424,
+      "macro_MAE_sd": 0.0005447099,
+      "macro_P90RE_pct": 11.957245034,
+      "macro_P99RE_pct": 34.3392639612,
+      "macro_R2": 0.9905310936,
+      "method": "ridge_plus_A",
+      "micro_MAE": 4.1106546268,
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity",
+      "seeds": 5
+    },
+    {
+      "experiment": "E2",
+      "folds": 2,
+      "macro_MAE": 11.3703527994,
+      "macro_MAE_sd": 0.2430346901,
+      "macro_P90RE_pct": 27.636139777,
+      "macro_P99RE_pct": 88.6111887841,
+      "macro_R2": 0.9500874642,
+      "method": "ridge_plus_A",
+      "micro_MAE": 11.3048197095,
+      "regime": "extrapolation",
+      "scope": "matched_all",
+      "seeds": 5
+    },
+    {
+      "experiment": "E2",
+      "folds": 2,
+      "macro_MAE": 4.1957795689,
+      "macro_MAE_sd": 0.0033019333,
+      "macro_P90RE_pct": 12.0126133194,
+      "macro_P99RE_pct": 34.9467365347,
+      "macro_R2": 0.9905805809,
+      "method": "ridge_plus_A",
+      "micro_MAE": 4.1069319011,
+      "regime": "interpolation",
+      "scope": "matched_all",
+      "seeds": 5
+    },
+    {
+      "experiment": "E2",
+      "folds": 2,
+      "macro_MAE": 11.2816341985,
+      "macro_MAE_sd": 0.2320932616,
+      "macro_P90RE_pct": 27.4290807601,
+      "macro_P99RE_pct": 87.3070138821,
+      "macro_R2": 0.9503270333,
+      "method": "ridge_plus_A",
+      "micro_MAE": 11.3000952644,
+      "regime": "extrapolation",
+      "scope": "primary",
+      "seeds": 5
+    },
+    {
+      "experiment": "E2",
+      "folds": 2,
+      "macro_MAE": 4.1833904413,
+      "macro_MAE_sd": 0.0045482597,
+      "macro_P90RE_pct": 11.9832989729,
+      "macro_P99RE_pct": 34.7384897024,
+      "macro_R2": 0.9905640392,
+      "method": "ridge_plus_A",
+      "micro_MAE": 4.1064930823,
+      "regime": "interpolation",
+      "scope": "primary",
+      "seeds": 5
+    },
+    {
       "experiment": "E3",
       "folds": 34,
       "macro_MAE": 25.4635211461,
@@ -758,6 +898,562 @@
       "regime": "interpolation",
       "scope": "common_ratio_sensitivity",
       "seeds": 1
+    }
+  ],
+  "table_e2_equal_valvt": [
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 21.3913353857,
+      "method": "lgbm",
+      "regime": "extrapolation",
+      "scope": "all"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 19.2284557497,
+      "method": "lgbm",
+      "regime": "interpolation",
+      "scope": "all"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 21.5493023786,
+      "method": "lgbm",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 19.4060334507,
+      "method": "lgbm",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 21.3686219641,
+      "method": "lgbm",
+      "regime": "extrapolation",
+      "scope": "primary"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 19.2348612416,
+      "method": "lgbm",
+      "regime": "interpolation",
+      "scope": "primary"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 19.6140835859,
+      "method": "ridge_log_linear",
+      "regime": "extrapolation",
+      "scope": "all"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 15.4541413191,
+      "method": "ridge_log_linear",
+      "regime": "interpolation",
+      "scope": "all"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 19.3795522189,
+      "method": "ridge_log_linear",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 15.345693071,
+      "method": "ridge_log_linear",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 19.3154286214,
+      "method": "ridge_log_linear",
+      "regime": "extrapolation",
+      "scope": "primary"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 15.21568852,
+      "method": "ridge_log_linear",
+      "regime": "interpolation",
+      "scope": "primary"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 14.0678804223,
+      "method": "ridge_log_quad",
+      "regime": "extrapolation",
+      "scope": "all"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 8.8593038627,
+      "method": "ridge_log_quad",
+      "regime": "interpolation",
+      "scope": "all"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 13.5281452426,
+      "method": "ridge_log_quad",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 8.4326913262,
+      "method": "ridge_log_quad",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 13.6431134469,
+      "method": "ridge_log_quad",
+      "regime": "extrapolation",
+      "scope": "primary"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 8.5193160144,
+      "method": "ridge_log_quad",
+      "regime": "interpolation",
+      "scope": "primary"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 11.4037302742,
+      "method": "ridge_plus_A",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 4.2154991924,
+      "method": "ridge_plus_A",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 11.41472466,
+      "method": "ridge_plus_A",
+      "regime": "extrapolation",
+      "scope": "matched_all"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 4.1951767211,
+      "method": "ridge_plus_A",
+      "regime": "interpolation",
+      "scope": "matched_all"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 11.3240084367,
+      "method": "ridge_plus_A",
+      "regime": "extrapolation",
+      "scope": "primary"
+    },
+    {
+      "folds": 2,
+      "macro_MAE_eq_valvt": 4.1825600465,
+      "method": "ridge_plus_A",
+      "regime": "interpolation",
+      "scope": "primary"
+    }
+  ],
+  "table_e2_equal_valvt_per_fold": [
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 11.1183463829,
+      "method": "lgbm",
+      "regime": "extrapolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 31.6643243885,
+      "method": "lgbm",
+      "regime": "extrapolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 19.2377694111,
+      "method": "lgbm",
+      "regime": "interpolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 19.2191420884,
+      "method": "lgbm",
+      "regime": "interpolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 11.2018665234,
+      "method": "lgbm",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 31.8967382337,
+      "method": "lgbm",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 19.4073840294,
+      "method": "lgbm",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 19.4046828721,
+      "method": "lgbm",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 11.1054830643,
+      "method": "lgbm",
+      "regime": "extrapolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 31.6317608639,
+      "method": "lgbm",
+      "regime": "extrapolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 19.23626846,
+      "method": "lgbm",
+      "regime": "interpolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 19.2334540232,
+      "method": "lgbm",
+      "regime": "interpolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 13.8242641906,
+      "method": "ridge_log_linear",
+      "regime": "extrapolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 25.4039029812,
+      "method": "ridge_log_linear",
+      "regime": "extrapolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 13.9956278587,
+      "method": "ridge_log_linear",
+      "regime": "interpolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 16.9126547796,
+      "method": "ridge_log_linear",
+      "regime": "interpolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 13.6411602793,
+      "method": "ridge_log_linear",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 25.1179441586,
+      "method": "ridge_log_linear",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 13.8930280677,
+      "method": "ridge_log_linear",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 16.7983580742,
+      "method": "ridge_log_linear",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 13.5649441935,
+      "method": "ridge_log_linear",
+      "regime": "extrapolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 25.0659130493,
+      "method": "ridge_log_linear",
+      "regime": "extrapolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 13.7615912239,
+      "method": "ridge_log_linear",
+      "regime": "interpolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 16.6697858162,
+      "method": "ridge_log_linear",
+      "regime": "interpolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 8.5228708014,
+      "method": "ridge_log_quad",
+      "regime": "extrapolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 19.6128900432,
+      "method": "ridge_log_quad",
+      "regime": "extrapolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 7.8749283526,
+      "method": "ridge_log_quad",
+      "regime": "interpolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 9.8436793728,
+      "method": "ridge_log_quad",
+      "regime": "interpolation",
+      "scope": "all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 8.0956038645,
+      "method": "ridge_log_quad",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 18.9606866208,
+      "method": "ridge_log_quad",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 7.5117214415,
+      "method": "ridge_log_quad",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 9.3536612109,
+      "method": "ridge_log_quad",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 8.2065392889,
+      "method": "ridge_log_quad",
+      "regime": "extrapolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 19.079687605,
+      "method": "ridge_log_quad",
+      "regime": "extrapolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 7.5750618728,
+      "method": "ridge_log_quad",
+      "regime": "interpolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 9.4635701559,
+      "method": "ridge_log_quad",
+      "regime": "interpolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 6.5594864609,
+      "method": "ridge_plus_A",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 16.2479740875,
+      "method": "ridge_plus_A",
+      "regime": "extrapolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 4.4179747106,
+      "method": "ridge_plus_A",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 4.0130236742,
+      "method": "ridge_plus_A",
+      "regime": "interpolation",
+      "scope": "common_ratio_sensitivity",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 6.5663803699,
+      "method": "ridge_plus_A",
+      "regime": "extrapolation",
+      "scope": "matched_all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 16.2630689502,
+      "method": "ridge_plus_A",
+      "regime": "extrapolation",
+      "scope": "matched_all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 4.3847752314,
+      "method": "ridge_plus_A",
+      "regime": "interpolation",
+      "scope": "matched_all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 4.0055782108,
+      "method": "ridge_plus_A",
+      "regime": "interpolation",
+      "scope": "matched_all",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SLVT",
+      "macro_MAE_eq_valvt": 6.5271590129,
+      "method": "ridge_plus_A",
+      "regime": "extrapolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "SRAM",
+      "macro_MAE_eq_valvt": 16.1208578606,
+      "method": "ridge_plus_A",
+      "regime": "extrapolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "LVT",
+      "macro_MAE_eq_valvt": 4.376455192,
+      "method": "ridge_plus_A",
+      "regime": "interpolation",
+      "scope": "primary",
+      "valvt_count": 2
+    },
+    {
+      "fold": "RVT",
+      "macro_MAE_eq_valvt": 3.988664901,
+      "method": "ridge_plus_A",
+      "regime": "interpolation",
+      "scope": "primary",
+      "valvt_count": 2
     }
   ]
 }
