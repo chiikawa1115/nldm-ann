@@ -936,3 +936,133 @@ def test_per_type_runs_extension_keeps_ridge_results(m1_env, monkeypatch) -> Non
                 assert a == b, (method, a["run_id"])  # per_type alpha / val MAE / n_columns, scopes
                 assert np.array_equal(_pred(legacy[2], method, a["run_id"]),
                                       _pred(new[2], method, b["run_id"]), equal_nan=True)
+
+
+# ----------------------------------------------------------------------------- M2-00 aggregator
+
+def _fake_mlp_runs(root: Path, m1, cache, name: str, seed: int, offset_of_cell,
+                   drop_type: str | None = None, dup_type: str | None = None,
+                   sha: str | None = None, y_shift: float = 0.0, refit: bool = True) -> None:
+    """One per-type run folder per topology type, as src/plan_v4_train.py writes them."""
+    import hashlib
+    scopes = m1.Scopes(cache)
+    path = m1.MANIFEST_DIR / f"{name}.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    rows_all = scopes.test_rows(name, manifest)
+    sha = sha or hashlib.sha256(path.read_bytes()).hexdigest()
+    for topology in m1.train_types(manifest, cache, None):
+        if topology == drop_type:
+            continue
+        rows = rows_all[cache.types[rows_all] == topology]
+        pred = cache.y[rows] + np.array([offset_of_cell(c) for c in cache.cells[rows]])
+        for tag in ([topology, topology + "_dup"] if topology == dup_type else [topology]):
+            d = root / name / f"s{seed}" / tag
+            d.mkdir(parents=True)
+            np.savez_compressed(d / "test_pred.npz", rows=rows.astype(np.int64),
+                                y_true=cache.y[rows] + y_shift, pred_ps=pred)
+            (d / "config.json").write_text(json.dumps({
+                "manifest": "C:/somewhere/" + f"{name}.json", "seed": seed, "types": [topology],
+                "experiment": manifest["experiment"], "no_test": False, "manifest_sha256": sha,
+                "refit_train_plus_validation": refit, "n_params": 123,
+                "hidden_dims": [8]}), encoding="utf-8")
+            (d / "metrics.json").write_text(json.dumps({
+                "best_epoch": 40, "stage1_hit_epoch_cap": False, "train_seconds": 1.5}),
+                encoding="utf-8")
+
+
+def test_m2_aggregate_matches_hand_computed_macro_and_micro(m1_env, tmp_path, monkeypatch) -> None:
+    import plan_v4_m2 as m2
+    make, index, _ = m1_env
+    run, out, preds = make("m2_ok")
+    import plan_v4_m1 as m1
+    cache = m1.Cache(tmp_path / "m2_ok" / "cache", "features_synthetic")
+    offset = lambda c: 1.0 if c.startswith("INV") else 3.0  # noqa: E731
+    runs = tmp_path / "mlp_runs"
+    _fake_mlp_runs(runs, m1, cache, "E2_SLVT", 11, offset)
+    m2.main(["aggregate", "--runs-root", str(runs), "--exp", "E2", "--method", "mlp_l1",
+             "--cache-dir", str(tmp_path / "m2_ok" / "cache"), "--cache-stem", "features_synthetic",
+             "--out-root", str(out), "--pred-root", str(preds)])
+    rec = _records(out / "mlp_l1" / "E2.jsonl")
+    assert len(rec) == 1 and rec[0]["run_id"] == "E2_SLVT_s11" and rec[0]["seed"] == 11
+    assert rec[0]["regime"] == "extrapolation" and rec[0]["info"]["n_types"] == 4
+    # independent hand calculation on the 'all' scope: cells weigh equally in the macro mean
+    cells = sorted(set(index.loc[index["vt_class"] == "SLVT", "cell_base"]))
+    per_cell = [offset(c) for c in cells]
+    n_rows = {c: int(((index["vt_class"] == "SLVT") & (index["cell_base"] == c)).sum()) for c in cells}
+    micro = sum(offset(c) * n_rows[c] for c in cells) / sum(n_rows.values())
+    got = rec[0]["scopes"]["all"]
+    assert got["macro"]["MAE"] == pytest.approx(sum(per_cell) / len(cells), rel=1e-9)
+    assert got["micro"]["MAE"] == pytest.approx(micro, rel=1e-9)
+    assert got["macro"]["n_groups"] == len(cells)
+    # re-running is idempotent (the jsonl line is the commit point)
+    m2.main(["aggregate", "--runs-root", str(runs), "--exp", "E2", "--cache-dir",
+             str(tmp_path / "m2_ok" / "cache"), "--cache-stem", "features_synthetic",
+             "--out-root", str(out), "--pred-root", str(preds)])
+    assert len(_records(out / "mlp_l1" / "E2.jsonl")) == 1
+
+
+@pytest.mark.parametrize("bad, message", [
+    ({"drop_type": "AOI21"}, "missing types"),
+    ({"dup_type": "AOI21"}, "found twice"),
+    ({"sha": "0" * 64}, "manifest_sha256"),
+    ({"y_shift": 5.0}, "differ from the cache"),
+    ({"refit": False}, "not refit"),
+])
+def test_m2_aggregate_refuses_inconsistent_run_sets(m1_env, tmp_path, bad, message) -> None:
+    import plan_v4_m2 as m2
+    import plan_v4_m1 as m1
+    make, index, _ = m1_env
+    run, out, preds = make("m2_bad")
+    cache = m1.Cache(tmp_path / "m2_bad" / "cache", "features_synthetic")
+    types = sorted(cache.type_rows)
+    if "drop_type" in bad or "dup_type" in bad:
+        bad = {k: types[0] for k in bad}
+    runs = tmp_path / "bad_runs"
+    _fake_mlp_runs(runs, m1, cache, "E2_SLVT", 11, lambda c: 0.0, **bad)
+    with pytest.raises(SystemExit, match=message):
+        m2.main(["aggregate", "--runs-root", str(runs), "--exp", "E2", "--cache-dir",
+                 str(tmp_path / "m2_bad" / "cache"), "--cache-stem", "features_synthetic",
+                 "--out-root", str(out), "--pred-root", str(preds)])
+    assert not (out / "mlp_l1" / "E2.jsonl").exists() or not (out / "mlp_l1" / "E2.jsonl").read_text()
+
+
+def test_m2_aggregate_refuses_baseline_method_names(tmp_path) -> None:
+    import plan_v4_m2 as m2
+    with pytest.raises(SystemExit, match="baseline name"):
+        m2.main(["aggregate", "--runs-root", str(tmp_path), "--method", "ridge_log_quad"])
+
+
+def test_m2_aggregated_mlp_appears_in_m1_summary(m1_env, tmp_path) -> None:
+    """The MLP rows must pass the same audit as the baselines and show up in the tables,
+    including the equal-weight validation-VT table (MLP is seeded, like ridge)."""
+    import plan_v4_m2 as m2
+    import plan_v4_m1 as m1
+    make, index, _ = m1_env
+    run, out, preds = make("m2_sum")
+    run("lut")
+    run("ratio")
+    run("ridge")
+    run("lgbm", "--threads", "1")
+    cache = m1.Cache(tmp_path / "m2_sum" / "cache", "features_synthetic")
+    runs = tmp_path / "mlp_all"
+    for name, _manifest in m1.load_manifests(["E2"]):
+        for seed in (11, 23, 37, 53, 71):
+            _fake_mlp_runs(runs, m1, cache, name, seed, lambda c: 2.0)
+    m2.main(["aggregate", "--runs-root", str(runs), "--exp", "E2",
+             "--cache-dir", str(tmp_path / "m2_sum" / "cache"), "--cache-stem", "features_synthetic",
+             "--out-root", str(out), "--pred-root", str(preds), "--require-complete"])
+    run("summary")
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert summary["problems"] == []
+    rows = [r for r in summary["table"] if r["method"] == "mlp_l1"]
+    assert {r["experiment"] for r in rows} == {"E2"} and rows
+    assert all(abs(r["macro_MAE"] - 2.0) < 1e-6 for r in rows)  # constant +2 ps offset
+    assert any(r["method"] == "mlp_l1" for r in summary["table_e2_equal_valvt"])
+    assert (out / "mlp_l1" / "E2_per_cell.csv").exists()
+
+
+def test_m2_manifest_name_handles_windows_and_posix_paths() -> None:
+    import plan_v4_m2 as m2
+    bs = chr(92)
+    assert m2._manifest_name({"manifest": bs.join(["F:", "work", "E2_SLVT.json"])}) == "E2_SLVT"
+    assert m2._manifest_name({"manifest": "/data/manifests/E2_SLVT.json"}) == "E2_SLVT"
