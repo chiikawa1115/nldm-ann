@@ -14,7 +14,9 @@
 
 **核心範圍**：ASAP7 跨 VT（E2；內插 LVT／RVT、外插 SLVT／SRAM）。對手 5 個：L1 MLP、`vt_ratio`、`ridge_log_quad`、Ridge+（LIBMixer 式，S15）、`k=1` 照抄 reference。輔助：E1 一次。統計：逐折 macro MAE、P99RE、5 seeds 的 mean ± SD，不做假設檢定。已鎖定：δ=10%、逐 seed refit、MLP 存測試預測、HPO 不經 E1 預篩。
 
-**不做／選做**：E3、Block 3–5（物理約束、Conformal、OpenSTA 驗證）、sky130、L0／L2、REF-T2／REF-T3、M1-07 oracle、完整巢狀 HPO。
+**不做／選做**：E3、Block 3–5（物理約束、Conformal、OpenSTA 驗證）、sky130、L0／L2、REF-T2、M1-07 oracle、完整巢狀 HPO。
+
+**2026-12-22 修訂（使用者同意）**：REF-T3（S12，與 `vt_ratio` 同樣使用 reference 表與 4 顆校準 cell 的 L1 MLP）由選做改為**必做**，排在 M2-05 之後，採預設設定。理由：5 個核心對手中只有 L1 MLP 沒有 reference 表，缺少同資訊的比較，S6 的 δ 與 S10 也沒有對應實驗。執行細節見 `NEXT_STEPS_2026-12-22.md`。
 
 **Ridge+（M1-05）縮小版**：只跑 E2，Tier 2（有 reference、零校準），CPU 確定性不需 seed；做法依 LIBMixer（log 正規化＋reference 殘差）；實作前先對照 PDF 公式；reference 用 RVT（RVT 被留出時用 LVT）；範圍同 `vt_ratio`（primary 163 cells）。備援：若對照後過於複雜，退回只放 `k=1` 與 `ridge_log_quad`，論文說明 LIBMixer 式 Ridge+ 列未來工作。預估 1～1.5 週。
 
