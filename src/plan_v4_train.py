@@ -345,6 +345,58 @@ def _write_json_atomic(path: Path, payload: Any) -> None:
     os.replace(tmp, path)
 
 
+@dataclass
+class TrainContext:
+    """Everything that depends only on (cache, manifest, seed), shared by the per-type runs."""
+
+    manifest_bytes: bytes
+    manifest: dict[str, Any]
+    seed: int
+    cache_dir: Path
+    stem: str
+    meta: dict[str, Any]
+    index: pd.DataFrame  # cell_base, topology_type (+ vt_class for E2)
+    labels: np.ndarray
+    floored_types: list[str]
+    x_mmap: np.ndarray
+    y_mmap: np.ndarray
+
+
+def load_context(
+    cache_dir: Path, manifest_path: Path, seed: int, cache_stem: str | None = None
+) -> TrainContext:
+    """Read the cache index and resolve the split once for one (manifest, seed)."""
+    manifest_bytes = manifest_path.read_bytes()
+    manifest = json.loads(manifest_bytes.decode("utf-8"))
+    # E1 manifests fix the test points with their own `split_seed`; a different `--seed` would
+    # draw the validation tables from another seed while keeping this seed's test points, so the
+    # run would no longer be the one the manifest names (Fable review 2026-12-16).
+    split_seed = manifest.get("split_seed")
+    if split_seed is not None and int(split_seed) != int(seed):
+        raise ValueError(
+            f"--seed {seed} does not match manifest split_seed {split_seed} "
+            f"({manifest_path.name}); use the seed the manifest was built for"
+        )
+    stem = resolve_cache_stem(manifest, cache_stem=cache_stem)
+    meta = json.loads((cache_dir / f"{stem}.json").read_text(encoding="utf-8"))
+    index = _load_cache_index(cache_dir / f"{stem}_index.parquet", manifest)
+    x_mmap = np.load(cache_dir / f"{stem}.npy", mmap_mode="r")
+    y_mmap = np.load(cache_dir / f"{stem}_target.npy", mmap_mode="r")
+
+    # Split on the full index before type filtering so table/VT splits match manifests exactly
+    labels = resolve_split(index, manifest, seed)
+    is_e2 = manifest["experiment"] == "E2"
+    floored_types: list[str] = []
+    if not is_e2:  # E2 validation is a whole VT: every type has validation rows
+        labels, floored_types = apply_type_validation_floor(index, labels, seed)
+    index = index[["cell_base", "topology_type", *(["vt_class"] if is_e2 else [])]]
+    return TrainContext(
+        manifest_bytes=manifest_bytes, manifest=manifest, seed=int(seed),
+        cache_dir=Path(cache_dir), stem=stem, meta=meta, index=index, labels=labels,
+        floored_types=floored_types, x_mmap=x_mmap, y_mmap=y_mmap,
+    )
+
+
 def run_training(
     *,
     cache_dir: Path,
@@ -366,6 +418,7 @@ def run_training(
     vt_onehot: bool = False,
     no_test: bool = False,
     no_refit: bool = False,
+    context: TrainContext | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Train one MLP and evaluate it.
 
@@ -377,40 +430,39 @@ def run_training(
         refitting feature normalization and the target transform, and only that model is
         evaluated on test. Skipped when `no_test` (tuning only reads validation) or when
         `no_refit` (diagnostics only; not valid for reported E2 results).
+
+    `context` (from `load_context`) skips re-reading the index and re-resolving the split; it must
+    belong to the same cache, manifest and seed. Results are identical with and without it.
     """
     t0 = time.perf_counter()
     seed_everything(seed)
 
-    manifest_bytes = manifest_path.read_bytes()
-    manifest = json.loads(manifest_bytes.decode("utf-8"))
-    # E1 manifests fix the test points with their own `split_seed`; a different `--seed` would
-    # draw the validation tables from another seed while keeping this seed's test points, so the
-    # run would no longer be the one the manifest names (Fable review 2026-12-16).
-    split_seed = manifest.get("split_seed")
-    if split_seed is not None and int(split_seed) != int(seed):
-        raise ValueError(
-            f"--seed {seed} does not match manifest split_seed {split_seed} "
-            f"({manifest_path.name}); use the seed the manifest was built for"
-        )
-    stem = resolve_cache_stem(manifest, cache_stem=cache_stem)
-    meta = json.loads((cache_dir / f"{stem}.json").read_text(encoding="utf-8"))
-    index = _load_cache_index(cache_dir / f"{stem}_index.parquet", manifest)
-    x_mmap = np.load(cache_dir / f"{stem}.npy", mmap_mode="r")
-    y_mmap = np.load(cache_dir / f"{stem}_target.npy", mmap_mode="r")
+    if context is None:
+        context = load_context(cache_dir, manifest_path, seed, cache_stem=cache_stem)
+    elif (
+        context.manifest_bytes != manifest_path.read_bytes()
+        or context.seed != int(seed)
+        or context.cache_dir != Path(cache_dir)
+        or (cache_stem is not None and context.stem != cache_stem)
+    ):
+        raise ValueError("context was loaded for another cache, manifest or seed")
+    manifest_bytes, manifest, stem, meta = (
+        context.manifest_bytes, context.manifest, context.stem, context.meta
+    )
+    index, labels, floored_types = context.index, context.labels, context.floored_types
+    x_mmap, y_mmap = context.x_mmap, context.y_mmap
 
     selected_cols = select_columns(meta["groups"], manifest, vt_onehot=vt_onehot)
     col_to_idx = {name: i for i, name in enumerate(meta["columns"])}
     col_indices = np.array([col_to_idx[c] for c in selected_cols], dtype=np.int64)
 
-    # Split on the full index before type filtering so table/VT splits match manifests exactly
-    labels = resolve_split(index, manifest, seed)
     is_e2 = manifest["experiment"] == "E2"
-    floored_types: list[str] = []
-    if not is_e2:  # E2 validation is a whole VT: every type has validation rows
-        labels, floored_types = apply_type_validation_floor(index, labels, seed)
     refit = is_e2 and not no_test and not no_refit
     parsed_types = _parse_types(types)
     if parsed_types is not None:
+        unknown = sorted(set(parsed_types) - set(index["topology_type"].unique()))
+        if unknown:
+            raise ValueError(f"unknown topology types: {unknown}")
         type_mask = index["topology_type"].isin(parsed_types).to_numpy()
     else:
         type_mask = np.ones(len(index), dtype=bool)
@@ -419,13 +471,14 @@ def run_training(
     val_idx = np.flatnonzero((labels == "validation") & type_mask)
     test_idx = np.flatnonzero((labels == "test") & type_mask) if not no_test else np.empty(0, dtype=np.int64)
     del labels, type_mask
-    index = index[["cell_base", "vt_class"] if is_e2 else ["cell_base"]]
     gc.collect()
 
     if len(train_idx) == 0:
         raise ValueError("empty training partition after filtering")
     if len(val_idx) == 0:
         raise ValueError("empty validation partition after filtering")
+    if not no_test and len(test_idx) == 0:
+        raise ValueError("empty test partition after filtering (use --no-test to tune)")
 
     n_train_before_cap = int(len(train_idx))
     sampled_train_indices: list[int] | None = None
