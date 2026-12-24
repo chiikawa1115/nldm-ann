@@ -83,6 +83,19 @@
 | S13 | REF-T2 是否執行 | 延後決定。**判準必須在看到 M1-07 之前寫成具體門檻**，不得事後看結果才決定（M1-07 用了 test 標籤）。例如算力或時程條件，或「oracle 上限相對 `vt_ratio` 的空間小於 X ps 則不跑」，X 與條件**由使用者定，尚未定**。若不跑，S5 的確認性比較收斂為 4 組。若要跑，設計候選為 paired-VT 訓練（任兩個不同訓練 VT 當 source→target，推論時固定 source=reference、target=留出 VT），與 M1-05 選項 (iii) 高度重疊，須一併決定。 | 補充 REV §B-3、§B-4 | **待使用者定判準** |
 | S14 | HPO 流程 | **取代 REV §D-4 的 H1＋H2**：E2 內層直接搜 15–20 組固定候選，跑完 8 組內層切分（4 外層折 × 2 內層驗證 VT）× 8 代表 type ＝ 960–1,280 次單階段訓練（內層選參不需 refit）。每個外層折只用自己的 2 個內層驗證 VT 等權平均選最佳組，不經 E1 預篩。時間依 §D-4 實測（每次單階段訓練約 18–38 s）估 **5–13 hr**，比原 H1＋H2（704 次、3.5–7 hr）多約 1.5–6 hr；須待 S3 的 H0 試跑（含大 type）校正。 | 取代 REV §D-4 H1＋H2 | 擬定 |
 | S15 | M1-05 Ridge+ 的定義 | 使用者 2026-12-17 決定**依 LIBMixer 的做法**（REV §B-4 選項 iii）。LIBMixer 論文文字（§3.2、§4.1.3、§4.2.1）：Ridge+ ＝ 在 Ridge 上加兩個修改 ——（1）log 正規化；（2）殘差連接：模型輸出只負責捕捉與 reference 的差異，最後把 reference 值加回去得到預測；論文消融顯示 Ridge+ 相對 Ridge 最多降低 MAPE 8.21%。**本專案的對應實作（解讀，待對照 PDF）**：目標 `r = signed_log(y) − signed_log(y_ref)`；特徵同 M1-02 的 `ridge_log_quad`，另加 `signed_log(y_ref)` 為輸入；預測 `ŷ = signed_log⁻¹(signed_log(y_ref) + r̂)`；`α` 用驗證 VT 選、再以 3 個 VT 重訓（S7，逐 seed）；scope 與 `vt_ratio` 相同（`primary` 163 cells × reference 有對應的列；另報 `matched_all`＝所有 cell 中 reference 有對應的列；**不寫 `all`**，E2_RVT 折有 1,372 列對應不到，與 Block 2 一致）。層級為 Tier 2（有 reference、零校準），與 LIBMixer 只用一個 foundry reference library 加目標 PVT 的設定相同。**我只讀了論文三節的文字抽取（雙欄排版亂序、沒看到公式）**：殘差是否在 log 域、特徵細節、是否多項式，以 PDF 原文為準，實作前須對照。reference VT 自己的列殘差恆為 0（同 S12 的陷阱），線性模型以它們當 `vt_ordinal` 的零點錨點。E1／E3 是否也跑 Ridge+：待定，建議先只做 E2（主軸）。 | 補充 REV §B-4；取代 Tracker M1-05 的待定狀態 | 方向已決定（使用者）；實作細節擬定。**實作狀態與紀錄（2026-12-19）**：程式已完成（`ridgeplus` 子命令、`--val-only`、`--open-test`）；驗證 VT 比較（S9）A／B／C 4 折等權 9.3911／9.8906／9.4008 ps（k=1 為 26.7258），A 與 C 差 0.0097 ps，B 4 折都較差。桌機 agent 於 2026-12-18 以 `--open-test` 跑出**變體 A** 的 test 結果（B、C 的 test 未開），HANDOFF 寫「使用者鎖定 A」；**使用者於 2026-12-19 確認變體 A 為其本人決定**（驗證 VT 比較先於開 test 的先後，僅有桌機 log 編號 S9→S10 與 HANDOFF 佐證，git 無法證明；論文如實註明）。主版本＝A，B、C 的 test 不再開；`ridge_plus_A/E2.jsonl` 的 `info.main_variant` 為 `C` 是程式預設的殘留，不代表實際變體（實際為 A）。論文須寫明：變體以 4 折合併的驗證 VT 比較選定，而這些驗證 VT 在其他折是 test VT。 |
+| S16 | 最低訓練量（E2 refit） | 第二階段 refit 至少做 **500 次參數更新**：refit epoch 數＝max(`best_epoch`, ⌈500 ÷ 每個 epoch 的更新次數⌉)，每個 epoch 的更新次數＝⌈refit 列數 ÷ 1024⌉。對 E2 所有折、seed、type 一律套用；第一階段的早停與選點、M2-10 的候選與選參都不變；E1 沒有 refit，不適用。**動機**：小 type 每個 epoch 只有幾次更新，驗證 VT 離訓練範圍較遠時 `best_epoch` 可能只有 2–20，refit 因此訓練不足。M2-05 完整結果的 1,720 個 E2 模型中，有 319 個（19%）低於 500 次。**門檻依據（只用訓練與驗證欄位，未用 test 欄位）**：第一階段訓練 MAE 相對於同 type 練最久的 run，更新 30–100 次約 4.7 倍、100–200 次 1.8 倍、200–300 次 1.4 倍、300–500 次 1.1 倍，500 次以後約 1.0–1.2 倍，不再隨次數下降；取開始變平的位置。門檻 500 先由 2026-12-23 的部分結果（16／20 組）定出，完整結果仍支持同一數值。**報告**：原規則（S7）的結果留在主表；M2-10 選定最終設定後（四折都沿用 C0 時即為預設設定）再套用本規則，另列一行。變好或變差都報，500 不再更改。REF-T3 尚未執行，從一開始就採用。**揭露**：本規則是在看過 L1 MLP 的 E2 test 結果後才提出（提出時 16／20 組，定稿前已看過全部 20 組），論文須註明。**限制**：同一個 seed 的驗證曲線並不支持練更久（`best_epoch` 之後 150 個 epoch 沒有進步），依據是訓練誤差與不同 seed 的比較；不保證變好，外插折可能變差。 | 補充 S7，不取代 | **已鎖定（使用者 2026-12-25 確認；S16 尚無任何 test 結果）**。程式已實作，預設關閉 |
+
+**S16 執行方式**（桌機；M2-10 完成後才跑）。已達 500 次的模型會從舊目錄複製，只重跑不足的；重下同一行即可續跑：
+
+```powershell
+$W = "F:\nldm-ann-work"
+python scripts/plan_v4_m2_batch.py --exp E2 --min-refit-updates 500 --open-test `
+  --reuse-from $W\runs\mlp_l1 --runs-root $W\runs\mlp_l1_min500 --cache-dir $W\data\cache\plan_v4
+python scripts/plan_v4_m2.py aggregate --runs-root $W\runs\mlp_l1_min500 --method mlp_l1_min500 --exp E2 `
+  --require-complete --cache-dir $W\data\cache\plan_v4 --out-root $W\m1
+```
+
+M2-10 有改設定的折要分開跑：加上 `--manifests <折>` 與選中的超參數，`--reuse-from` 改指 `$W\runs\mlp_l1_tuned`，其餘折用 `--manifests` 列出並沿用上面的指令。全部跑完再彙總一次。
 
 **尚待決定（本修訂未代選）**：S13 的判準與門檻、Block 3–5 與 C2 在新範圍下的去留。S6、S7 已於 2026-12-17 鎖定；M1-05 Ridge+ 方向已決定為 LIBMixer 式（S15，實作細節待對照 PDF）；題目措辭使用者表示彈性高、不需保留「取代」二字，備用措辭之後再提。
 

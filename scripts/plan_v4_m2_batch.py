@@ -10,6 +10,10 @@ Defaults are the locked pre-tuning settings (EXPERIMENT_PLAN S3), not the defaul
 `plan_v4_train.py`. Restarting the same command continues where it stopped: a finished run
 (`config.json` is written last) is skipped if its settings match and refused if they differ.
 A failing type is logged to RUNS_ROOT/failures.jsonl and the batch goes on; exit code 1 at the end.
+
+Refit floor (EXPERIMENT_PLAN S16, off by default): `--exp E2 --min-refit-updates 500 --open-test
+--reuse-from OLD_ROOT` retrains only the models whose refit in OLD_ROOT was shorter than the floor
+and copies the others, so the new RUNS_ROOT is complete for `aggregate`.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ import argparse  # noqa: E402
 import gc  # noqa: E402
 import hashlib  # noqa: E402
 import json  # noqa: E402
+import shutil  # noqa: E402
 import sys  # noqa: E402
 import time  # noqa: E402
 import traceback  # noqa: E402
@@ -43,7 +48,8 @@ FIXED = {"target_transform": "zscore", "select_best": "val", "max_train_rows": N
 
 
 def settings_of(args) -> dict:
-    return {**{k: getattr(args, k) for k in LOCKED}, "no_test": args.no_test}
+    return {**{k: getattr(args, k) for k in LOCKED}, "no_test": args.no_test,
+            "min_refit_updates": args.min_refit_updates}
 
 
 def finished(run_dir: Path, settings: dict, manifest_sha: str, stem: str) -> bool:
@@ -53,13 +59,32 @@ def finished(run_dir: Path, settings: dict, manifest_sha: str, stem: str) -> boo
         return False
     config = json.loads(config_path.read_text(encoding="utf-8"))
     want = {**settings, **FIXED, "manifest_sha256": manifest_sha, "cache_stem": stem}
-    have = {**config, "target_transform": config["target_transform"]["kind"]}
+    # runs made before S16 have no "min_refit_updates" key: they were trained without a floor
+    have = {"min_refit_updates": 0, **config, "target_transform": config["target_transform"]["kind"]}
     differ = {k: (have.get(k), v) for k, v in want.items() if have.get(k) != v}
     if differ:
         raise SystemExit(f"{run_dir} was trained with other settings {differ}; "
                          "use another --runs-root")
     needed = ["metrics.json"] + ([] if settings["no_test"] else [trainer.TEST_PRED_FILE])
     return all((run_dir / name).exists() for name in needed)
+
+
+def reuse_run(old_dir: Path, run_dir: Path, settings: dict, manifest_sha: str, stem: str) -> bool:
+    """Copy a finished run made without the refit floor if the floor would not have changed it."""
+    if not finished(old_dir, {**settings, "min_refit_updates": 0}, manifest_sha, stem):
+        return False
+    refit = json.loads((old_dir / "metrics.json").read_text(encoding="utf-8"))["refit"]
+    needed = trainer.refit_epoch_count(refit["epochs"], refit["n_rows"], settings["micro_batch"],
+                                       settings["min_refit_updates"])
+    if needed > refit["epochs"]:
+        return False
+    run_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("metrics.json", "model.pt", trainer.TEST_PRED_FILE):
+        shutil.copy2(old_dir / name, run_dir / name)
+    config = json.loads((old_dir / "config.json").read_text(encoding="utf-8"))
+    config.update(min_refit_updates=settings["min_refit_updates"], reused_from=str(old_dir))
+    trainer._write_json_atomic(run_dir / "config.json", config)  # last, as in the trainer
+    return True
 
 
 def append_line(path: Path, record: dict) -> None:
@@ -81,7 +106,14 @@ def plan_groups(args) -> list[tuple[int, str, dict]]:
 
 def run_batch(args) -> int:
     settings = settings_of(args)
+    if args.min_refit_updates and ("E1" in args.exp or args.no_test):
+        raise SystemExit("--min-refit-updates only changes the E2 refit: "
+                         "use it with --exp E2 and without --no-test")
+    if args.reuse_from and not (args.min_refit_updates and args.reuse_from.is_dir()):
+        raise SystemExit("--reuse-from needs --min-refit-updates and an existing runs root")
     changed = {k: settings[k] for k in LOCKED if settings[k] != LOCKED[k]}
+    if args.min_refit_updates:
+        changed["min_refit_updates"] = args.min_refit_updates
     if changed and not args.no_test and not args.open_test:
         raise SystemExit(f"settings differ from the locked defaults {changed}: tune with --no-test, "
                          "and pass --open-test only for the one configuration already selected")
@@ -94,7 +126,7 @@ def run_batch(args) -> int:
             print(f"[plan] {name} s{seed}")
         return 0
 
-    n_done = n_skipped = n_failed = 0
+    n_done = n_skipped = n_failed = n_reused = 0
     capped: list[str] = []
     for i, (seed, name, _) in enumerate(groups, 1):
         t_group = time.perf_counter()
@@ -112,6 +144,10 @@ def run_batch(args) -> int:
             tag = f"{name}/s{seed}/{topology}"
             if finished(run_dir, settings, sha, context.stem):
                 n_skipped += 1
+                continue
+            if args.reuse_from and reuse_run(args.reuse_from / name / f"s{seed}" / topology, run_dir,
+                                             settings, sha, context.stem):
+                n_reused += 1
                 continue
             try:
                 metrics, _ = trainer.run_training(
@@ -135,7 +171,9 @@ def run_batch(args) -> int:
         gc.collect()
         print(f"[group {i}/{len(groups)}] {name} s{seed}: "
               f"{(time.perf_counter() - t_group) / 60:.1f} min", flush=True)
-    print(f"[batch] trained {n_done}, already finished {n_skipped}, failed {n_failed}", flush=True)
+    reused = f", reused {n_reused}" if args.reuse_from else ""
+    print(f"[batch] trained {n_done}, already finished {n_skipped}, failed {n_failed}{reused}",
+          flush=True)
     if capped:
         print(f"[WARN] hit the epoch cap, do not report as converged: {capped}", file=sys.stderr)
     return 1 if n_failed else 0
@@ -154,6 +192,10 @@ def main(argv=None) -> None:
     p.add_argument("--micro-batch", type=int, default=LOCKED["micro_batch"])
     p.add_argument("--epochs", type=int, default=LOCKED["epochs"])
     p.add_argument("--patience", type=int, default=LOCKED["patience"])
+    p.add_argument("--min-refit-updates", type=int, default=0,
+                   help="E2 refit floor in optimizer updates (S16); 0 = off")
+    p.add_argument("--reuse-from", type=Path, default=None,
+                   help="runs root without the floor; copy its models that already reach the floor")
     p.add_argument("--no-test", action="store_true", help="validation only (hyperparameter tuning)")
     p.add_argument("--open-test", action="store_true",
                    help="allow test scoring with settings other than the locked defaults")

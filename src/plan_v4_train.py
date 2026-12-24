@@ -7,6 +7,7 @@ import copy
 import gc
 import hashlib
 import json
+import math
 import os
 import random
 import subprocess
@@ -397,6 +398,13 @@ def load_context(
     )
 
 
+def refit_epoch_count(selected_epochs: int, n_rows: int, micro_batch: int, min_updates: int) -> int:
+    """E2 refit length: the epochs stage 1 selected, raised until the refit makes at least
+    `min_updates` optimizer updates (EXPERIMENT_PLAN S16). `min_updates=0` means no floor."""
+    updates_per_epoch = math.ceil(n_rows / micro_batch)
+    return max(selected_epochs, math.ceil(min_updates / updates_per_epoch))
+
+
 def run_training(
     *,
     cache_dir: Path,
@@ -418,6 +426,7 @@ def run_training(
     vt_onehot: bool = False,
     no_test: bool = False,
     no_refit: bool = False,
+    min_refit_updates: int = 0,
     context: TrainContext | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Train one MLP and evaluate it.
@@ -430,6 +439,8 @@ def run_training(
         refitting feature normalization and the target transform, and only that model is
         evaluated on test. Skipped when `no_test` (tuning only reads validation) or when
         `no_refit` (diagnostics only; not valid for reported E2 results).
+      - Refit floor (S16, off by default): `min_refit_updates` raises the number of refit epochs
+        when `best_epoch` gives fewer optimizer updates. Stage 1 is unaffected.
 
     `context` (from `load_context`) skips re-reading the index and re-resolving the split; it must
     belong to the same cache, manifest and seed. Results are identical with and without it.
@@ -572,6 +583,10 @@ def run_training(
         refit_epochs = best_epoch if select_best == "val" else epochs_run
         if refit_epochs < 1:
             raise ValueError("E2 refit: stage 1 selected no epoch (validation MSE never finite)")
+        selected_epochs = refit_epochs
+        refit_epochs = refit_epoch_count(
+            selected_epochs, len(train_idx) + len(val_idx), micro_batch, min_refit_updates
+        )
         del x_train_t, y_train_t, x_val_t, y_val_t, model, optimizer
         if device.type == "cuda":
             torch.cuda.empty_cache()
@@ -607,6 +622,7 @@ def run_training(
         refit_section.update(
             {
                 "epochs": int(refit_epochs),
+                "floor_applied": bool(refit_epochs > selected_epochs),
                 "n_rows": int(len(y_refit_raw)),
                 "vt_classes": sorted(
                     index["vt_class"].iloc[np.concatenate([train_idx, val_idx])].unique().tolist()
@@ -715,6 +731,7 @@ def run_training(
         "vt_onehot": bool(vt_onehot),
         "no_test": bool(no_test),
         "no_refit": bool(no_refit),
+        "min_refit_updates": int(min_refit_updates),
         "refit_train_plus_validation": bool(refit),
         "selected_columns": selected_cols,
         "n_features": len(selected_cols),
@@ -795,6 +812,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="E2 only: skip the locked train+validation refit (diagnostics; not for reported results)",
     )
+    p.add_argument("--min-refit-updates", type=int, default=0,
+                   help="E2 only: refit for at least this many optimizer updates (S16); 0 = off")
     return p
 
 
@@ -820,6 +839,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         vt_onehot=args.vt_onehot,
         no_test=args.no_test,
         no_refit=args.no_refit,
+        min_refit_updates=args.min_refit_updates,
     )
 
 

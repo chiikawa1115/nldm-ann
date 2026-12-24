@@ -166,3 +166,69 @@ def test_failed_type_is_logged_and_the_batch_goes_on(m1_env, tmp_path, monkeypat
     failures = _records(runs / "failures.jsonl")
     assert [f["run"] for f in failures] == ["E2_LVT/s11/INV"] and "boom" in failures[0]["error"]
     assert len(list(runs.rglob("config.json"))) == len(TYPES) - 1
+
+
+# ----------------------------------------------------------------------------- refit floor (S16)
+
+def test_runs_from_before_the_refit_floor_still_resume(m1_env, tmp_path, monkeypatch) -> None:  # noqa: F811
+    m1_env[0]()
+    argv = ["--runs-root", str(tmp_path / "runs"), "--manifests", "E2_LVT", "--seeds", "11",
+            "--types", "INV", "--open-test", *SMALL]
+    assert _run(tmp_path, *argv) == 0
+    path = tmp_path / "runs" / "E2_LVT" / "s11" / "INV" / "config.json"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    del config["min_refit_updates"]
+    path.write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setattr(p4t, "run_training", lambda **kw: pytest.fail("trained again"))
+    assert _run(tmp_path, *argv) == 0
+
+
+def test_refit_floor_retrains_only_the_short_models(m1_env, tmp_path, monkeypatch) -> None:  # noqa: F811
+    import plan_v4_m2 as m2
+    make, _, _ = m1_env
+    _, out, preds = make()
+    old, new = tmp_path / "old", tmp_path / "new"
+    argv = ["--exp", "E2", "--manifests", "E2_LVT", "--seeds", "11", "--open-test",
+            "--micro-batch", "100000", *SMALL]
+    assert _run(tmp_path, "--runs-root", str(old), *argv) == 0
+    for topology in TYPES:  # one update per epoch: only INV is below a floor of 2 updates
+        path = old / "E2_LVT" / "s11" / topology / "metrics.json"
+        metrics = json.loads(path.read_text(encoding="utf-8"))
+        metrics["refit"]["epochs"] = 1 if topology == "INV" else 2
+        path.write_text(json.dumps(metrics), encoding="utf-8")
+
+    calls = []
+    orig = p4t.run_training
+    monkeypatch.setattr(p4t, "run_training", lambda **kw: calls.append(kw["types"]) or orig(**kw))
+    floor = ["--runs-root", str(new), *argv, "--min-refit-updates", "2", "--reuse-from", str(old)]
+    assert _run(tmp_path, *floor) == 0
+    assert calls == [["INV"]]
+    for topology in TYPES:
+        run = new / "E2_LVT" / "s11" / topology
+        config = json.loads((run / "config.json").read_text(encoding="utf-8"))
+        assert config["min_refit_updates"] == 2
+        assert ("reused_from" in config) is (topology != "INV")
+        if topology != "INV":
+            _assert_same_model(old / "E2_LVT" / "s11" / topology, run)
+    assert json.loads((new / "E2_LVT" / "s11" / "INV" / "metrics.json").read_text(
+        encoding="utf-8"))["refit"]["epochs"] == 2
+
+    assert _run(tmp_path, *floor) == 0  # the same command resumes: nothing is trained again
+    assert calls == [["INV"]]
+    m2.main(["aggregate", "--runs-root", str(new), "--exp", "E2", "--method", "mlp_l1_min_refit",
+             "--cache-dir", str(tmp_path / "base" / "cache"), "--cache-stem", "features_synthetic",
+             "--out-root", str(out), "--pred-root", str(preds)])
+    assert len(_records(out / "mlp_l1_min_refit" / "E2.jsonl")) == 1
+
+
+@pytest.mark.parametrize("extra, message", [
+    (["--exp", "E2"], "--open-test"),
+    (["--exp", "E2", "E1", "--open-test"], "--exp E2"),
+    (["--exp", "E2", "--no-test"], "without --no-test"),
+    (["--exp", "E2", "--open-test", "--reuse-from", "no_such_root"], "existing runs root"),
+])
+def test_refit_floor_guards(m1_env, tmp_path, extra, message) -> None:  # noqa: F811
+    m1_env[0]()
+    argv = ["--runs-root", str(tmp_path / "runs"), "--min-refit-updates", "500", *extra]
+    assert message in str(_run(tmp_path, *argv))
+    assert not (tmp_path / "runs").exists()

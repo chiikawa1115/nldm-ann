@@ -398,6 +398,35 @@ def test_e1_never_refits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     assert metrics["refit"] == {"enabled": False}
 
 
+@pytest.mark.parametrize("selected, rows, floor, expected", [
+    (2, 11466, 500, 42),     # 12 updates per epoch
+    (800, 11466, 500, 800),  # already above the floor
+    (3, 882, 500, 500),      # one update per epoch
+    (7, 11466, 0, 7),        # no floor
+])
+def test_refit_epoch_count(selected: int, rows: int, floor: int, expected: int) -> None:
+    assert p4t.refit_epoch_count(selected, rows, 1024, floor) == expected
+
+
+def test_refit_floor_lengthens_only_the_refit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_dir, stem, manifest_path = _e2_cache(tmp_path)
+    calls = _spy_train_epochs(monkeypatch)
+    (base, base_cfg), (floored, floored_cfg) = (
+        run_training(cache_dir=cache_dir, cache_stem=stem, manifest_path=manifest_path, seed=11,
+                     out_dir=tmp_path / str(floor), min_refit_updates=floor, **_small_kwargs())
+        for floor in (0, 90)  # 144 refit rows / batch 16 = 9 updates per epoch -> 10 epochs
+    )
+    assert base["best_epoch"] == floored["best_epoch"] <= 6
+    # stage 1 is untouched (compared as text because empty near-zero metrics are NaN)
+    assert json.dumps(base["validation"]) == json.dumps(floored["validation"])
+    assert [c["epochs"] for c in calls] == [6, base["best_epoch"], 6, 10]
+    assert floored["refit"]["epochs"] == 10
+    assert (base["refit"]["floor_applied"], floored["refit"]["floor_applied"]) == (False, True)
+    assert (base_cfg["min_refit_updates"], floored_cfg["min_refit_updates"]) == (0, 90)
+
+
 def test_e1_small_type_gets_validation_floor(tmp_path: Path) -> None:
     from plan_v4_splits import SEEDS
 
