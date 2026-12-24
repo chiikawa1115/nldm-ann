@@ -24,6 +24,14 @@ Tier 2 (optional until run): `ref_copy` (M1-06, k=1) and `ridge_plus_<A|B|C>` (M
 | lut_linear | E1 | l0_tables | all | 5 | 1 | 1.8204 | 0.0429 | 1.7206 | 7.2753 | 20.6427 | 0.9937 |
 | lut_linear_logaxes | E1 | all | all | 5 | 1 | 10.0147 | 0.0360 | 9.6462 | 26.9277 | 85.2702 | 0.9567 |
 | lut_linear_logaxes | E1 | l0_tables | all | 5 | 1 | 9.8459 | 0.1957 | 9.9732 | 27.0875 | 61.9200 | 0.9501 |
+| mlp_l1 | E1 | all | all | 5 | 1 | 1.0405 | 0.0319 | 0.3364 | 4.2078 | 12.0058 | 0.9994 |
+| mlp_l1 | E1 | l0_tables | all | 5 | 1 | 0.9910 | 0.0246 | 1.0278 | 4.0172 | 9.1616 | 0.9993 |
+| mlp_l1 | E2 | all | extrapolation | 5 | 2 | 6.9756 | 0.6839 | 6.2242 | 25.5944 | 64.8742 | 0.9802 |
+| mlp_l1 | E2 | all | interpolation | 5 | 2 | 3.9125 | 1.3666 | 2.5945 | 16.6230 | 39.2390 | 0.9863 |
+| mlp_l1 | E2 | common_ratio_sensitivity | extrapolation | 5 | 2 | 6.8933 | 0.6188 | 6.2245 | 25.1350 | 63.1446 | 0.9814 |
+| mlp_l1 | E2 | common_ratio_sensitivity | interpolation | 5 | 2 | 3.7792 | 1.3598 | 2.5818 | 16.1515 | 36.7737 | 0.9874 |
+| mlp_l1 | E2 | primary | extrapolation | 5 | 2 | 6.8802 | 0.6541 | 6.2201 | 25.3794 | 64.1177 | 0.9811 |
+| mlp_l1 | E2 | primary | interpolation | 5 | 2 | 3.7988 | 1.3468 | 2.5837 | 16.2893 | 37.4829 | 0.9872 |
 | ref_copy | E2 | common_ratio_sensitivity | extrapolation | 1 | 2 | 29.4664 | nan | 31.5463 | 59.3489 | 201.9573 | 0.6389 |
 | ref_copy | E2 | common_ratio_sensitivity | interpolation | 1 | 2 | 19.4048 | nan | 20.9408 | 35.4901 | 76.8542 | 0.8616 |
 | ref_copy | E2 | primary | extrapolation | 1 | 2 | 29.2138 | nan | 31.4965 | 59.5544 | 203.1823 | 0.6403 |
@@ -83,6 +91,12 @@ Tier 2 (optional until run): `ref_copy` (M1-06, k=1) and `ridge_plus_<A|B|C>` (M
 | lgbm | common_ratio_sensitivity | interpolation | 2 | 19.4060 |
 | lgbm | primary | extrapolation | 2 | 21.3686 |
 | lgbm | primary | interpolation | 2 | 19.2349 |
+| mlp_l1 | all | extrapolation | 2 | 6.9077 |
+| mlp_l1 | all | interpolation | 2 | 3.8269 |
+| mlp_l1 | common_ratio_sensitivity | extrapolation | 2 | 6.8355 |
+| mlp_l1 | common_ratio_sensitivity | interpolation | 2 | 3.6903 |
+| mlp_l1 | primary | extrapolation | 2 | 6.8168 |
+| mlp_l1 | primary | interpolation | 2 | 3.7129 |
 | ridge_log_linear | all | extrapolation | 2 | 19.6141 |
 | ridge_log_linear | all | interpolation | 2 | 15.4541 |
 | ridge_log_linear | common_ratio_sensitivity | extrapolation | 2 | 19.3796 |
@@ -102,7 +116,7 @@ Tier 2 (optional until run): `ref_copy` (M1-06, k=1) and `ridge_plus_<A|B|C>` (M
 | ridge_plus_A | primary | extrapolation | 2 | 11.3240 |
 | ridge_plus_A | primary | interpolation | 2 | 4.1826 |
 
-Runs rechecked from saved predictions: 1341
+Runs rechecked from saved predictions: 1366
 Runs/types with clipped predictions: 0
 
 ## GO checks

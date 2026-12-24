@@ -1,6 +1,44 @@
 # NLDM-ANN 專案接力指南 (AGY Handoff)
 
-## 最新接續點：Plan v4 M1（M1-01 ~ M1-06，含鎖定版 M1-05 `ridge_plus_A`）全數完工並通過 1,341 Runs GO 驗證；Fable 46/46 桌機驗證報告入庫（2026-12-18 23:45）
+## 最新接續點：Plan v4 M2 主線（M2-02 E1 ＋ M2-05 E2 L1 MLP，全量 2,150 個模型）完工並通過 1,366 Runs GO 驗證（2026-12-24）
+
+- **Git 分支 / 來源 Commit**：`plan-v4`（2,150 份 `config.json` 之 `git_commit` 全數一致為 `4f78cf8aa7ec7d1f79247bc600728ae15a89bf2a`，零修改程式碼、凍結檔與 manifests；本次僅同步 M2 正式結果與本 `HANDOFF.md` 推至 `origin/plan-v4`，未啟動 `M2-10`）。
+- **硬體 / Python 環境**：`F:\ana\envs\nldm-v4\python.exe`（conda `nldm-v4`，GTX 1070 8GB；快取位於 `F:\nldm-ann-work\data\cache\plan_v4`，stem `features_79ae211cec38_cd58daca32de`；原始模型與 `.npz` 留存 `F:\nldm-ann-work\runs\mlp_l1\` 與 `F:\nldm-ann-work\data\cache\plan_v4\m1_preds\m1\`，不進 git）。
+- **GO 驗證結果**：**`M1 SUMMARY PASS`**（`plan_v4_m2.py aggregate --exp E1 E2 --require-complete` 通過 `25/25` 組、`E1.jsonl = 5`、`E2.jsonl = 20` 且 `primary` 皆為 `163` cells；`plan_v4_m1.py summary` 重算 **`1,366` runs** 全數吻合、`clipped_predictions = 0`、`problems = []`、`bad_commit = 0`、`failures.jsonl` 不存在）。
+- **訓練耗時與上限統計**：2,150 份 `metrics.json` `total_seconds` 加總原始 `38.88 h`（扣除 `E2_RVT/s71/OAI322` 跨夜 Windows 待機 ~`10.79 h` 後，實際 GPU 運算約 **`28.09 h`**）。觸及 3,000 epochs 上限共 **`9 / 2,150`**（全數位於 **E1**，**E2 為 `0`**）：`E1_seed11_r50/s11/AO22`（`best_epoch=2999`）、`E1_seed23_r50/s23/AO222`（`2958`）、`E1_seed37_r50/s37/{AO22(2904), AO222(2973), MAJ(2941), OA222(2902)}`、`E1_seed71_r50/s71/{AO22(2996), OAI22(2917), OAI32(2997)}`。
+- **本次同步檔案（單檔皆 `< 5 MB`，供筆電端分析）**：
+  - `experiments/plan_v4/m1/mlp_l1/{E1.jsonl,E1_per_cell.csv,E2.jsonl,E2_per_cell.csv,per_type_metrics.csv}`（2,150 列逐 type 訓練/驗證/測試明細）
+  - `experiments/plan_v4/m1/summary.{json,md}`（已含 `mlp_l1` ＋ 全量 M1 基準，保留 `runs_rechecked = 1366`）
+  - `experiments/plan_v4/m1/logs/{m2_step1_seed11.log,m2_step3_all_seeds.log,m2_batch_log.jsonl}`
+  - 註：2026-12-23 之 16/20 階段性快照保留於獨立分支 `origin/m2-partial-20261223`（`9838073`）。
+
+### M2 L1 MLP（調參前，Tier 1 無 reference、零校準）正式 5-Seed 成績摘要
+
+#### E2 `primary`（163 cells）— 驗證 VT 等權（`1:1`）
+
+| Regime | Method | Macro MAE (ps) | Micro MAE (ps) | P90RE (%) | P99RE (%) | Macro R² |
+|---|---|---:|---:|---:|---:|---:|
+| 內插 (`LVT`/`RVT`) | `vt_ratio`（有 ref＋4 校準） | 3.4725 | 3.2690 | 13.55 | 52.14 | 0.9937 |
+| 內插 (`LVT`/`RVT`) | **`mlp_l1`**（無 ref） | **3.7129** | **2.5642** | 15.59 | **35.70** | **0.9882** |
+| 內插 (`LVT`/`RVT`) | `ridge_plus_A`（有 ref、零校準） | 4.1826 | 4.1097 | 11.99 | 34.82 | 0.9906 |
+| 內插 (`LVT`/`RVT`) | `ridge_log_quad`（無 ref） | 8.5193 | 7.8106 | 23.57 | 45.31 | 0.9548 |
+| 外插 (`SLVT`/`SRAM`) | `vt_ratio`（有 ref＋4 校準） | 5.8365 | 6.1809 | 21.01 | 126.95 | 0.9823 |
+| 外插 (`SLVT`/`SRAM`) | **`mlp_l1`**（無 ref） | **6.8168** | **6.2137** | 25.25 | **63.92** | **0.9816** |
+| 外插 (`SLVT`/`SRAM`) | `ridge_plus_A`（有 ref、零校準） | 11.3240 | 11.3267 | 27.45 | 88.12 | 0.9501 |
+| 外插 (`SLVT`/`SRAM`) | `ridge_log_quad`（無 ref） | 13.6431 | 13.1552 | 32.83 | 107.83 | 0.9135 |
+
+- **四折等權 `mlp_l1`（Macro MAE / P99RE / R²）**：`LVT` `3.5823` / `48.28%` / `0.9843`｜`RVT` **`3.8436`** / **`23.12%`** / `0.9922`｜`SLVT` **`4.6195`** / **`101.42%`** / **`0.9837`**（優於 `vt_ratio` `5.1211`）｜`SRAM` `9.0141` / **`26.41%`** / `0.9795`。
+- **3:2 Seed 加權（`summary.md` 主表）**：內插 `3.7988 ± 1.3468 ps`（Micro `2.5837`、P99RE `37.48%`、R² `0.9872`）；外插 `6.8802 ± 0.6541 ps`（Micro `6.2201`、P99RE `64.12%`、R² `0.9811`）。註：`macro_MAE_sd` 混合了 seed 與驗證 VT 兩種變異，不可與 Ridge SD 並列比較；其中 `E2_LVT_s37 = 8.2575 ps` 拉高內插變異。
+- **E1（5 seeds）**：`all` Macro **`1.0405 ± 0.0319 ps`**（Micro **`0.3364`**、P90RE `4.21%`、P99RE `12.01%`、R² **`0.9994`**，優於 `lgbm` `1.2116 ± 0.0228 ps` 與 `lut_linear` `1.9758 ps`）；`l0_tables` Macro **`0.9910 ± 0.0246 ps`**（Micro `1.0278`、P99RE `9.16%`、R² `0.9993`，優於 `lgbm` `1.1652 ps`）。
+
+### 下一步（待筆電端分析後確認）
+
+1. 筆電端拉取本次 commit，檢視完整 5-seed `mlp_l1` 結果與 `per_type_metrics.csv`（含 `E2_LVT_s37` 早停行為、`SRAM` / `SLVT` 誤差結構），並完成 `M2-10` 選參彙整腳本與 `REF-T3` 實作。
+2. 桌機端待確認後 `git pull` 並依 [`docs/experiment-plan/NEXT_STEPS_2026-12-22.md`](docs/experiment-plan/NEXT_STEPS_2026-12-22.md) 啟動步驟 6 **`M2-10`**（`--no-test`，448 runs）與後續 **`REF-T3`**。
+
+---
+
+## 歷史接續點：Plan v4 M1（M1-01 ~ M1-06，含鎖定版 M1-05 `ridge_plus_A`）全數完工並通過 1,341 Runs GO 驗證；Fable 46/46 桌機驗證報告入庫（2026-12-18 23:45）
 
 - **Git 分支 / Commit**：`plan-v4`（基線 `d3cf633`，零修改任何程式碼與凍結檔；本輪 M1-06 `ref_copy`、鎖定版 M1-05 `ridge_plus_A`、`summary.{json,md}`、`ridge_plus_val_only.json`、`docs/review/FABLE_REVIEW_VERIFY_RESULT_agy_2026-12-18.md` 與本 `HANDOFF.md` 已同步入庫並推至 `origin/plan-v4`）。
 - **硬體 / Python 環境**：`F:\ana\envs\nldm-v4\python.exe`（conda `nldm-v4`，GTX 1070 8GB，Ryzen 5 2600X，Windows 32 GB RAM；快取位於 `F:\nldm-ann-work\data\cache\plan_v4`）。
