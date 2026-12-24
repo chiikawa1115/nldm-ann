@@ -1,6 +1,7 @@
 """Plan v4 M2-00: score per-type MLP runs the same way as the M1 baselines.
 
 `python scripts/plan_v4_m2.py aggregate --runs-root DIR --method mlp_l1`
+`python scripts/plan_v4_m2.py select --runs-root DIR --out OUT_JSON`
 
 Every per-type training run (`src/plan_v4_train.py`) writes `config.json`, `metrics.json` and
 `test_pred.npz` (cache row positions, true and predicted delay in ps). This script finds the runs
@@ -30,10 +31,35 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts"))
 
 import plan_v4_m1 as m1  # noqa: E402
-from plan_v4_splits import SEEDS  # noqa: E402
+import plan_v4_train as trainer  # noqa: E402
+from plan_v4_splits import SEEDS, validation_vt  # noqa: E402
 
 TEST_PRED_FILE = "test_pred.npz"
 Y_TOL = 1e-3  # ps; the cache target is float32
+
+# Locked M2-10 hyperparameter candidates & selection rules (NEXT_STEPS_2026-12-22.md §3).
+M2_10_CANDIDATES: dict[str, dict[str, object]] = {
+    "C0": {"hidden_dims": [128, 128, 64], "lr": 1e-3, "weight_decay": 1e-5},
+    "C1": {"hidden_dims": [64, 64], "lr": 1e-3, "weight_decay": 1e-5},
+    "C2": {"hidden_dims": [256, 256, 128], "lr": 1e-3, "weight_decay": 1e-5},
+    "C3": {"hidden_dims": [128, 128, 64], "lr": 3e-4, "weight_decay": 1e-5},
+    "C4": {"hidden_dims": [128, 128, 64], "lr": 3e-3, "weight_decay": 1e-5},
+    "C5": {"hidden_dims": [128, 128, 64], "lr": 1e-3, "weight_decay": 1e-3},
+    "C6": {"hidden_dims": [256, 256, 128], "lr": 3e-4, "weight_decay": 1e-3},
+}
+M2_10_TYPES = ("INV", "BUF", "NAND2", "XNOR2", "AO21", "AOI22", "OA21", "OAI22")
+M2_10_SEEDS = (11, 23)
+M2_10_MIN_REL_IMPROVEMENT = 0.02
+LOCKED_S3_BUDGET = {"micro_batch": 1024, "epochs": 3000, "patience": 150}
+FIXED_S3_SELECT = {
+    "target_transform": "zscore",
+    "select_best": "val",
+    "max_train_rows": None,
+    "vt_onehot": False,
+    "no_refit": False,
+    "no_test": True,
+    "min_refit_updates": 0,
+}
 
 
 def _manifest_name(config: dict) -> str:
@@ -156,9 +182,214 @@ def cmd_aggregate(args) -> None:
               flush=True)
 
 
+def cmd_select(args) -> dict:
+    """M2-10 validation-only per-fold hyperparameter selection (NEXT_STEPS_2026-12-22.md §3).
+
+    Reads ONLY `metrics.json["validation"]["macro"]["MAE"]` (and Stage-1 convergence metadata);
+    never inspects `metrics.json["test"]`. Refuses incomplete trees, mismatched settings,
+    mixed cache stems/manifest hashes, or any run with `test_pred.npz`.
+    """
+    expected_types = tuple(args.types) if args.types else M2_10_TYPES
+    if not expected_types or len(set(expected_types)) != len(expected_types):
+        raise SystemExit(f"invalid --types for select: {expected_types}")
+    if not args.runs_root.is_dir():
+        raise SystemExit(f"missing M2-10 runs root: {args.runs_root}")
+
+    e2_list = m1.load_manifests(["E2"])
+    e2_manifests = dict(e2_list)
+    manifest_shas = {
+        name: hashlib.sha256((m1.MANIFEST_DIR / f"{name}.json").read_bytes()).hexdigest()
+        for name in e2_manifests
+    }
+
+    allowed_roots = {(args.runs_root / c).resolve() for c in M2_10_CANDIDATES}
+    for cfg_path in sorted(args.runs_root.rglob("config.json")):
+        resolved = cfg_path.resolve()
+        if not any(root in resolved.parents for root in allowed_roots):
+            raise SystemExit(f"unexpected config.json outside C0..C6: {cfg_path}")
+
+    runs: dict[tuple[str, str, int, str], dict] = {}
+    stems: set[str] = set()
+    expected_keys = {
+        (fold, seed, topology)
+        for fold in e2_manifests
+        for seed in M2_10_SEEDS
+        for topology in expected_types
+    }
+    for cand, cand_hp in M2_10_CANDIDATES.items():
+        cand_dir = args.runs_root / cand
+        if not cand_dir.is_dir():
+            raise SystemExit(f"missing candidate directory: {cand_dir}")
+        seen_in_cand: set[tuple[str, int, str]] = set()
+        for cfg_path in sorted(cand_dir.rglob("config.json")):
+            run_dir = cfg_path.parent
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            types = cfg.get("types")
+            if not isinstance(types, list) or len(types) != 1 or types[0] not in expected_types:
+                raise SystemExit(
+                    f"{cand}: {run_dir} has types={types}; expected one of {list(expected_types)}"
+                )
+            topology = types[0]
+            fold = _manifest_name(cfg)
+            if fold not in e2_manifests:
+                raise SystemExit(f"{cand}: {run_dir} manifest {fold} is not an E2 fold")
+            seed = int(cfg["seed"])
+            if seed not in M2_10_SEEDS:
+                raise SystemExit(
+                    f"{cand}: {run_dir} has seed={seed}; expected one of {list(M2_10_SEEDS)}"
+                )
+            key = (fold, seed, topology)
+            if key in seen_in_cand:
+                raise SystemExit(f"{cand}: duplicate run for {fold}/s{seed}/{topology} at {run_dir}")
+            tf = cfg.get("target_transform")
+            tf_kind = tf.get("kind") if isinstance(tf, dict) else tf
+            have = {"min_refit_updates": 0, **cfg, "target_transform": tf_kind}
+            want = {
+                **cand_hp,
+                **LOCKED_S3_BUDGET,
+                **FIXED_S3_SELECT,
+                "manifest_sha256": manifest_shas[fold],
+                "experiment": "E2",
+            }
+            differ = {k: (have.get(k), v) for k, v in want.items() if have.get(k) != v}
+            if differ:
+                raise SystemExit(f"{cand}: {run_dir} settings differ from locked {cand}: {differ}")
+            if (run_dir / TEST_PRED_FILE).exists():
+                raise SystemExit(
+                    f"{cand}: {run_dir} contains {TEST_PRED_FILE}; M2-10 must use --no-test runs"
+                )
+            stem = cfg.get("cache_stem")
+            if not isinstance(stem, str) or not stem:
+                raise SystemExit(f"{cand}: {run_dir} missing cache_stem")
+            stems.add(stem)
+
+            metrics_path = run_dir / "metrics.json"
+            if not metrics_path.exists():
+                raise SystemExit(f"{cand}: {run_dir} missing metrics.json")
+            metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+            val_mae = metrics["validation"]["macro"]["MAE"]
+            if (
+                isinstance(val_mae, bool)
+                or not isinstance(val_mae, (int, float))
+                or not np.isfinite(val_mae)
+            ):
+                raise SystemExit(
+                    f"{cand}: {run_dir} non-finite validation macro MAE: {val_mae!r}"
+                )
+            seen_in_cand.add(key)
+            runs[(cand, fold, seed, topology)] = {
+                "val_mae": float(val_mae),
+                "best_epoch": metrics.get("best_epoch"),
+                "epochs_run": metrics.get("epochs_run"),
+                "stage1_hit_epoch_cap": bool(metrics.get("stage1_hit_epoch_cap")),
+            }
+
+        missing = sorted(expected_keys - seen_in_cand)
+        if missing:
+            raise SystemExit(
+                f"{cand}: missing {len(missing)} runs: {missing[:6]}"
+                f"{' ...' if len(missing) > 6 else ''}"
+            )
+
+    if len(stems) != 1:
+        raise SystemExit(f"inconsistent cache_stem across M2-10 runs: {sorted(stems)}")
+    cache_stem = next(iter(stems))
+    if args.cache_stem is not None and cache_stem != args.cache_stem:
+        raise SystemExit(f"cache_stem {cache_stem} does not match --cache-stem {args.cache_stem}")
+
+    folds_report: dict[str, dict] = {}
+    for fold_name, manifest in e2_list:
+        val_vt_by_seed = {s: validation_vt(manifest, s) for s in M2_10_SEEDS}
+        val_vts = set(val_vt_by_seed.values())
+        if len(val_vts) != 2 or (val_vts & {manifest["heldout_vt"], manifest["reference_vt"]}):
+            raise SystemExit(
+                f"{fold_name}: invalid validation VTs for seeds {M2_10_SEEDS}: {val_vt_by_seed}"
+            )
+        cand_scores: dict[str, dict] = {}
+        fold_capped: list[str] = []
+        for cand in M2_10_CANDIDATES:
+            by_val_vt: dict[str, float] = {}
+            detail_by_val_vt: dict[str, dict] = {}
+            cand_capped: list[str] = []
+            for s, val_vt in val_vt_by_seed.items():
+                per_type = {
+                    t: runs[(cand, fold_name, s, t)]["val_mae"] for t in expected_types
+                }
+                vt_mean = float(np.mean(list(per_type.values())))
+                by_val_vt[val_vt] = vt_mean
+                detail_by_val_vt[val_vt] = {
+                    "seed": s,
+                    "mean_val_macro_MAE": vt_mean,
+                    "per_type_val_macro_MAE": per_type,
+                }
+                for t in expected_types:
+                    if runs[(cand, fold_name, s, t)]["stage1_hit_epoch_cap"]:
+                        tag = f"{fold_name}/s{s}/{t}"
+                        cand_capped.append(tag)
+                        fold_capped.append(f"{cand}/{tag}")
+            cand_scores[cand] = {
+                "mean_val_macro_MAE": float(np.mean(list(by_val_vt.values()))),
+                "by_val_vt": by_val_vt,
+                "detail_by_val_vt": detail_by_val_vt,
+                "types_hit_epoch_cap": cand_capped,
+            }
+        c0_score = cand_scores["C0"]["mean_val_macro_MAE"]
+        if c0_score <= 0.0:
+            raise SystemExit(f"{fold_name}: non-positive C0 validation macro MAE: {c0_score}")
+        for cand in M2_10_CANDIDATES:
+            cand_scores[cand]["rel_improvement_vs_c0"] = float(
+                (c0_score - cand_scores[cand]["mean_val_macro_MAE"]) / c0_score
+            )
+        best_cand = min(M2_10_CANDIDATES, key=lambda c: cand_scores[c]["mean_val_macro_MAE"])
+        best_imp = cand_scores[best_cand]["rel_improvement_vs_c0"]
+        selected = (
+            best_cand
+            if (best_cand != "C0" and best_imp >= M2_10_MIN_REL_IMPROVEMENT)
+            else "C0"
+        )
+        folds_report[fold_name] = {
+            "heldout_vt": manifest["heldout_vt"],
+            "reference_vt": manifest["reference_vt"],
+            "validation_vt_by_seed": {str(s): vt for s, vt in val_vt_by_seed.items()},
+            "selected_candidate": selected,
+            "selected_hyperparams": dict(M2_10_CANDIDATES[selected]),
+            "changed_from_c0": selected != "C0",
+            "c0_val_macro_MAE": c0_score,
+            "best_candidate": best_cand,
+            "best_val_macro_MAE": cand_scores[best_cand]["mean_val_macro_MAE"],
+            "best_rel_improvement_vs_c0": best_imp,
+            "types_hit_epoch_cap": fold_capped,
+            "candidate_scores": cand_scores,
+        }
+        print(
+            f"[select] {fold_name}: C0={c0_score:.6f} best={best_cand} "
+            f"({cand_scores[best_cand]['mean_val_macro_MAE']:.6f}, {best_imp * 100:+.2f}%) "
+            f"-> selected={selected}",
+            flush=True,
+        )
+
+    changed_folds = [f for f, d in folds_report.items() if d["changed_from_c0"]]
+    report = {
+        "purpose": "M2-10 validation-only per-fold hyperparameter selection (no test metrics read)",
+        "runs_root": str(args.runs_root),
+        "cache_stem": cache_stem,
+        "types": list(expected_types),
+        "seeds": list(M2_10_SEEDS),
+        "min_rel_improvement": M2_10_MIN_REL_IMPROVEMENT,
+        "candidates": {c: dict(hp) for c, hp in M2_10_CANDIDATES.items()},
+        "n_runs_total": len(M2_10_CANDIDATES) * len(expected_keys),
+        "changed_folds": changed_folds,
+        "folds": folds_report,
+    }
+    out_path = args.out or (args.out_root / "m2_10_selection.json")
+    trainer._write_json_atomic(out_path, report)
+    print(f"[select] wrote {out_path}; changed_folds={changed_folds}", flush=True)
+    return report
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("command", choices=("aggregate",))
+    parser.add_argument("command", choices=("aggregate", "select"))
     parser.add_argument("--runs-root", type=Path, required=True,
                         help="directory searched recursively for per-type run folders")
     parser.add_argument("--method", default="mlp_l1", help="name used in the M1 tables")
@@ -169,7 +400,16 @@ def main(argv=None) -> None:
     parser.add_argument("--cache-stem", default=None)
     parser.add_argument("--out-root", type=Path, default=REPO / "experiments/plan_v4/m1")
     parser.add_argument("--pred-root", type=Path, default=None)
+    parser.add_argument("--types", nargs="+", default=None,
+                        help="select only: override M2-10 representative topology types")
+    parser.add_argument("--out", type=Path, default=None,
+                        help="select only: output json path (default <out-root>/m2_10_selection.json)")
     args = parser.parse_args(argv)
+    if args.command == "select":
+        cmd_select(args)
+        return
+    if args.types is not None or args.out is not None:
+        raise SystemExit("--types and --out are only valid with select")
     if args.pred_root is None:
         args.pred_root = args.cache_dir / "m1_preds" / args.out_root.name
     if args.method in ("lut_linear", "lut_linear_logaxes", "ridge_log_quad", "ridge_log_linear",

@@ -232,3 +232,162 @@ def test_refit_floor_guards(m1_env, tmp_path, extra, message) -> None:  # noqa: 
     argv = ["--runs-root", str(tmp_path / "runs"), "--min-refit-updates", "500", *extra]
     assert message in str(_run(tmp_path, *argv))
     assert not (tmp_path / "runs").exists()
+
+
+# ----------------------------------------------------------------------------- M2-10 selector
+
+def _fake_m2_10_tree(root: Path, m1, score_fn, *, types=None, stem: str = "features_synthetic") -> None:
+    import hashlib
+    import plan_v4_m2 as m2
+
+    use_types = m2.M2_10_TYPES if types is None else types
+    e2 = m1.load_manifests(["E2"])
+    shas = {
+        name: hashlib.sha256((m1.MANIFEST_DIR / f"{name}.json").read_bytes()).hexdigest()
+        for name, _ in e2
+    }
+    for cand, hp in m2.M2_10_CANDIDATES.items():
+        for fold, _ in e2:
+            for seed in m2.M2_10_SEEDS:
+                for topology in use_types:
+                    d = root / cand / fold / f"s{seed}" / topology
+                    d.mkdir(parents=True, exist_ok=True)
+                    cfg = {
+                        "manifest": str(m1.MANIFEST_DIR / f"{fold}.json"),
+                        "manifest_sha256": shas[fold],
+                        "cache_stem": stem,
+                        "experiment": "E2",
+                        "seed": seed,
+                        "types": [topology],
+                        "target_transform": {"kind": "zscore", "mean": 0.0, "std": 1.0, "shift": 0.0},
+                        **hp,
+                        **m2.LOCKED_S3_BUDGET,
+                        **m2.FIXED_S3_SELECT,
+                    }
+                    metrics = {
+                        "validation": {"macro": {"MAE": float(score_fn(cand, fold, seed, topology))}},
+                        "test": None,
+                        "best_epoch": 20,
+                        "epochs_run": 170,
+                        "stage1_hit_epoch_cap": False,
+                    }
+                    (d / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+                    (d / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
+
+
+def test_m2_10_locked_candidates_match_next_steps_spec() -> None:
+    import plan_v4_m2 as m2
+
+    assert m2.M2_10_CANDIDATES == {
+        "C0": {"hidden_dims": [128, 128, 64], "lr": 1e-3, "weight_decay": 1e-5},
+        "C1": {"hidden_dims": [64, 64], "lr": 1e-3, "weight_decay": 1e-5},
+        "C2": {"hidden_dims": [256, 256, 128], "lr": 1e-3, "weight_decay": 1e-5},
+        "C3": {"hidden_dims": [128, 128, 64], "lr": 3e-4, "weight_decay": 1e-5},
+        "C4": {"hidden_dims": [128, 128, 64], "lr": 3e-3, "weight_decay": 1e-5},
+        "C5": {"hidden_dims": [128, 128, 64], "lr": 1e-3, "weight_decay": 1e-3},
+        "C6": {"hidden_dims": [256, 256, 128], "lr": 3e-4, "weight_decay": 1e-3},
+    }
+    assert m2.M2_10_TYPES == ("INV", "BUF", "NAND2", "XNOR2", "AO21", "AOI22", "OA21", "OAI22")
+    assert m2.M2_10_SEEDS == (11, 23)
+    assert m2.M2_10_MIN_REL_IMPROVEMENT == 0.02
+
+
+def test_m2_10_select_per_fold_2pct_rule_and_test_tamper_invariance(m1_env, tmp_path) -> None:  # noqa: F811
+    import plan_v4_m1 as m1
+    import plan_v4_m2 as m2
+
+    m1_env[0]()
+    root = tmp_path / "m2_10"
+
+    def score_fn(cand: str, fold: str, seed: int, topology: str) -> float:
+        if fold == "E2_SLVT":
+            return 10.0 if cand == "C0" else (9.81 if cand == "C1" else 11.0)  # 1.9% < 2%
+        if fold == "E2_LVT":
+            if cand == "C0":
+                return 10.0
+            if cand == "C3":
+                # seed 11 mean = (7*1.5 + 13.5)/8 = 3.0; seed 23 mean = 16.5; eq mean = 9.75 (2.5%)
+                if seed == 11:
+                    return 13.5 if topology == "OAI22" else 1.5
+                return 16.5
+            return 10.5
+        if fold == "E2_RVT":
+            return 10.0 if cand == "C0" else (100.0 if cand == "C6" else 10.5)
+        if fold == "E2_SRAM":
+            return 10.0 if cand == "C0" else (8.8 if cand == "C6" else 10.5)  # 12.0% >= 2%
+        raise AssertionError(fold)
+
+    _fake_m2_10_tree(root, m1, score_fn)
+    out_clean = tmp_path / "sel_clean.json"
+    m2.main(["select", "--runs-root", str(root), "--out", str(out_clean)])
+    clean_text = out_clean.read_text(encoding="utf-8")
+    report = json.loads(clean_text)
+
+    assert report["n_runs_total"] == 448
+    assert report["changed_folds"] == ["E2_LVT", "E2_SRAM"]
+    assert report["folds"]["E2_SLVT"]["selected_candidate"] == "C0"
+    assert report["folds"]["E2_SLVT"]["changed_from_c0"] is False
+    assert report["folds"]["E2_SLVT"]["best_candidate"] == "C1"
+    assert report["folds"]["E2_LVT"]["selected_candidate"] == "C3"
+    assert report["folds"]["E2_LVT"]["changed_from_c0"] is True
+    assert report["folds"]["E2_LVT"]["candidate_scores"]["C3"]["mean_val_macro_MAE"] == pytest.approx(9.75)
+    assert report["folds"]["E2_LVT"]["best_rel_improvement_vs_c0"] == pytest.approx(0.025)
+    assert report["folds"]["E2_RVT"]["selected_candidate"] == "C0"
+    assert report["folds"]["E2_SRAM"]["selected_candidate"] == "C6"
+    assert report["folds"]["E2_SRAM"]["best_rel_improvement_vs_c0"] == pytest.approx(0.12)
+
+    # Tamper with metrics.json["test"] across all 448 files: selection output must be identical.
+    fake_tests = [
+        {"macro": {"MAE": -1e9}},
+        {"macro": {"MAE": 1e308}},
+        "tampered-test-field",
+        999999.0,
+    ]
+    for i, path in enumerate(sorted(root.rglob("metrics.json"))):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["test"] = fake_tests[i % len(fake_tests)]
+        path.write_text(json.dumps(data), encoding="utf-8")
+    out_tampered = tmp_path / "sel_tampered.json"
+    m2.main(["select", "--runs-root", str(root), "--out", str(out_tampered)])
+    assert out_tampered.read_text(encoding="utf-8") == clean_text
+
+
+@pytest.mark.parametrize("case, match", [
+    ("missing", "missing"),
+    ("bad_hp", "settings differ"),
+    ("not_no_test", "settings differ"),
+    ("has_test_pred", "test_pred.npz"),
+    ("mixed_stem", "cache_stem"),
+    ("bad_sha", "manifest_sha256"),
+])
+def test_m2_10_select_refuses_invalid_inputs(m1_env, tmp_path, case: str, match: str) -> None:  # noqa: F811
+    import plan_v4_m1 as m1
+    import plan_v4_m2 as m2
+
+    m1_env[0]()
+    root = tmp_path / f"bad_{case}"
+    _fake_m2_10_tree(root, m1, lambda *_: 5.0)
+    target = root / "C2" / "E2_SLVT" / "s11" / "INV"
+    if case == "missing":
+        (target / "config.json").unlink()
+    elif case == "bad_hp":
+        cfg = json.loads((target / "config.json").read_text(encoding="utf-8"))
+        cfg["lr"] = 9e-3
+        (target / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    elif case == "not_no_test":
+        cfg = json.loads((target / "config.json").read_text(encoding="utf-8"))
+        cfg["no_test"] = False
+        (target / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    elif case == "has_test_pred":
+        np.savez_compressed(target / "test_pred.npz", rows=np.array([0]), y_true=np.array([1.0]),
+                            pred_ps=np.array([1.0]))
+    elif case == "mixed_stem":
+        cfg = json.loads((target / "config.json").read_text(encoding="utf-8"))
+        cfg["cache_stem"] = "features_other"
+        (target / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    elif case == "bad_sha":
+        cfg = json.loads((target / "config.json").read_text(encoding="utf-8"))
+        cfg["manifest_sha256"] = "0" * 64
+        (target / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    with pytest.raises(SystemExit, match=match):
+        m2.main(["select", "--runs-root", str(root), "--out", str(tmp_path / f"out_{case}.json")])
