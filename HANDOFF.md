@@ -1,6 +1,69 @@
 # NLDM-ANN 專案接力指南 (AGY Handoff)
 
-## 最新接續點：Plan v4 M2 主線（M2-02 E1 ＋ M2-05 E2 L1 MLP，全量 2,150 個模型）完工並通過 1,366 Runs GO 驗證（2026-12-24）
+## 最新接續點：M2-10 選參（`C4` 4/4 勝出）、`mlp_l1_tuned`（1,720 模型）與 S16 `mlp_l1_min500`（1,720 模型）完工並通過 1,406 Runs GO 驗證（2026-12-26）
+
+- **Git 分支 / 來源 Commit**：`plan-v4`；`2e9fb35`（S16 規則與預設關閉實作）→ **`40663e6`**（新增 `plan_v4_m2.py select` 與 8 項測試，`90 passed`）；本次 M2-10（448）、`mlp_l1_tuned`（1,720）與 S16 重訓部分（321，其餘 1,399 複用自 `mlp_l1_tuned`）之 `git_commit` 全數一致為 `40663e647f7c9008f0935f3235d961454967faf9`。零修改凍結檔與 manifests，**尚未啟動 `REF-T3`**（待確認殘差與特徵規格）。
+- **GO 驗證結果**：**`M1 SUMMARY PASS`**（`mlp_l1_tuned` 與 `mlp_l1_min500` 各 `20/20` 組、`primary` 皆為 `163` cells；`plan_v4_m1.py summary` 重算 **`1,406` runs** 全數吻合、`clipped_predictions = 0`、`problems = []`、`failures.jsonl` 不存在）。註：因桌機當下可用虛擬記憶體僅 `5.65 GB`，`aggregate`/`summary` 係透過 repo 外暫存腳本以位元等價的 `categorize=False` 分塊雜湊避開 `StringHashTable` `MemoryError`（零修改 repo 程式）。
+- **上限與訓練量稽核**：M2-10（448）、`mlp_l1_tuned`（1,720）、`mlp_l1_min500`（1,720）之 `stage1_hit_epoch_cap` **全數為 `0`**（E1 既有 9 個 capped runs 不變）。`mlp_l1_min500` 查核：`reused=1399`、`retrained=321`、`bad_floor=0`、`bad_sha=0`、`missing=0`、`bad_metrics=0`。
+
+### M2-10 驗證集選參結果（`--no-test`，448 runs，8 代表 types × 2 驗證 VT 等權）
+
+| 外層折（Held-out VT） | `C0` (`1e-3`) | 最佳候選 | 相對改善 | 選定 | `C1` (`64-64`) | `C2` (`256-256-128`) | `C3` (`3e-4`) | `C5` (`wd=1e-3`) | `C6` (`256/3e-4/1e-3`) |
+|---|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| `E2_LVT`（ref `RVT`） | `10.5017` | **`C4`** (`9.3632`) | **`+10.84%`** | **`C4`** | `10.1674` | `10.2535` | `11.4456` | `10.4163` | `10.3890` |
+| `E2_RVT`（ref `LVT`） | `15.2770` | **`C4`** (`13.1378`) | **`+14.00%`** | **`C4`** | `15.2308` | `14.4682` | `16.6332` | `15.0974` | `15.0193` |
+| `E2_SLVT`（ref `RVT`） | `9.6198` | **`C4`** (`8.4371`) | **`+12.29%`** | **`C4`** | `8.4901` | `8.8490` | `10.5053` | `9.7387` | `9.0412` |
+| `E2_SRAM`（ref `RVT`） | `4.3892` | **`C4`** (`3.6614`) | **`+16.58%`** | **`C4`** | `3.7532` | `3.9962` | `4.8478` | `4.3854` | `4.5650` |
+
+- **`C4`（`128-128-64, lr=3e-3, wd=1e-5`）在 4/4 折及 8/8 驗證 VT 上一致優於 `C0`**。註：`lr=3e-3` 位於鎖定候選網格上界，依規則不追加候選，列為論文限制。
+
+### E2 `primary`（163 cells）— 驗證 VT 等權（`1:1`）正式對照
+
+| Regime | Method（層級） | Macro MAE (ps) | Micro MAE (ps) | P90RE (%) | P99RE (%) | Macro R² |
+|---|---|---:|---:|---:|---:|---:|
+| 內插 (`LVT`/`RVT`) | `vt_ratio`（Tier 3：有 ref＋4 校準） | 3.4725 | 3.2690 | 13.55 | 52.14 | 0.9937 |
+| 內插 (`LVT`/`RVT`) | `mlp_l1`（Tier 1，S3/S7 調參前） | 3.7129 | 2.5642 | 15.59 | 35.70 | 0.9882 |
+| 內插 (`LVT`/`RVT`) | `mlp_l1_tuned`（Tier 1，C4/S7 正式主列） | 3.8356 | 2.9715 | 17.48 | 41.51 | 0.9875 |
+| 內插 (`LVT`/`RVT`) | **`mlp_l1_min500`**（Tier 1，C4＋S16 附列*） | **2.7650** | 2.9093 | **10.50** | **22.96** | **0.9964** |
+| 內插 (`LVT`/`RVT`) | `ridge_plus_A`（Tier 2：有 ref、零校準） | 4.1826 | 4.1097 | 11.99 | 34.82 | 0.9906 |
+| 內插 (`LVT`/`RVT`) | `ridge_log_quad`（Tier 1：無 ref） | 8.5193 | 7.8106 | 23.57 | 45.31 | 0.9548 |
+| 外插 (`SLVT`/`SRAM`) | `vt_ratio`（Tier 3：有 ref＋4 校準） | 5.8365 | 6.1809 | 21.01 | 126.95 | 0.9823 |
+| 外插 (`SLVT`/`SRAM`) | `mlp_l1`（Tier 1，S3/S7 調參前） | 6.8168 | 6.2137 | 25.25 | 63.92 | 0.9816 |
+| 外插 (`SLVT`/`SRAM`) | `mlp_l1_tuned`（Tier 1，C4/S7 正式主列） | 6.6526 | 6.4531 | 24.36 | 63.68 | 0.9820 |
+| 外插 (`SLVT`/`SRAM`) | **`mlp_l1_min500`**（Tier 1，C4＋S16 附列*） | **6.3502** | 6.4355 | 22.42 | **57.99** | **0.9847** |
+| 外插 (`SLVT`/`SRAM`) | `ridge_plus_A`（Tier 2：有 ref、零校準） | 11.3240 | 11.3267 | 27.45 | 88.12 | 0.9501 |
+| 外插 (`SLVT`/`SRAM`) | `ridge_log_quad`（Tier 1：無 ref） | 13.6431 | 13.1552 | 32.83 | 107.83 | 0.9135 |
+
+- **\*S16 揭露**：`mlp_l1_min500` 依 `EXPERIMENT_PLAN.md` S16 為看過 M2-05 L1 MLP test 結果後才提出之補充規則（門檻 500 由訓練誤差轉折決定，論文須註明，不取代主表 S7 列）。
+- **四折等權 Macro MAE（P99RE / R²）**：
+  - `mlp_l1_tuned`：`LVT 3.7710`（`58.68%` / `0.9839`）｜`RVT 3.9001`（`24.34%` / `0.9912`）｜`SLVT 4.7280`（`102.82%` / `0.9828`）｜`SRAM 8.5772`（`24.53%` / `0.9812`）
+  - `mlp_l1_min500`：`LVT 2.3696`（`27.37%` / `0.9970`）｜`RVT 3.1604`（`18.56%` / `0.9957`）｜`SLVT 4.3928`（`92.26%` / `0.9862`）｜`SRAM 8.3076`（`23.72%` / `0.9832`）
+- **3:2 seed 加權（`summary.md` 主表，註：SD 混合 seed 與驗證 VT 變異，不可與 Ridge SD 並列）**：
+  - `mlp_l1`：內插 `3.7988 ± 1.3468`｜外插 `6.8802 ± 0.6541`
+  - `mlp_l1_tuned`：內插 `3.8794 ± 1.2454`｜外插 `6.6783 ± 0.4240`（`E2_LVT_s37 = 8.4072` 仍受小 type 早停影響）
+  - `mlp_l1_min500`：內插 **`2.7486 ± 0.1445`**｜外插 **`6.3594 ± 0.1456`**（SD 大幅收斂；`E2_LVT_s37` 由 `8.4072` 降至 `2.3594 ps`）
+- **§4 結果情境判讀（`NEXT_STEPS_2026-12-22.md` §4）**：
+  - **正式主列 `mlp_l1_tuned`（S7）**：內插 `3.8356 ps`（`3.82–4.18`）、外插 `6.6526 ps`（`6.42–11.32`）皆落**情境 B**（外插勝 `ridge_plus_A` `4.67 ps > SD 0.4240`；內插與 `ridge_plus_A` 差 `0.35 ps < SD 1.2454`）。
+  - **S16 附列 `mlp_l1_min500`**：內插 `2.7650 ps ≤ 3.82`、外插 `6.3502 ps ≤ 6.42` 皆落**情境 A**（資訊層級不同於 Tier 3 `vt_ratio`，不可寫為同層級「持平／勝出」）。
+
+- **本次同步檔案（單檔皆 `< 5 MB`，SHA-256 核對通過）**：
+  - `experiments/plan_v4/m1/m2_10_selection.json`
+  - `experiments/plan_v4/m1/mlp_l1_tuned/{E2.jsonl,E2_per_cell.csv,per_type_metrics.csv}`
+  - `experiments/plan_v4/m1/mlp_l1_min500/{E2.jsonl,E2_per_cell.csv,per_type_metrics.csv}`
+  - `experiments/plan_v4/m1/summary.{json,md}`（`runs_rechecked = 1406`）
+  - `experiments/plan_v4/m1/logs/{m2_step6_m2_10.log,m2_step7_tuned.log,m2_s16_min500.log}`
+
+### 下一步（待使用者確認 `REF-T3` 規格後啟動步驟 8）
+
+1. 確認 `REF-T3`（Tier 3：有 reference＋4 顆校準 cell，依 S16 從一開始採 `min_refit_updates=500`）三項尚未鎖定規格：
+   - (1) 殘差目標定義：建議線性 ps 差 `r = y − k_vt × y_ref` 搭 `zscore`（避開負 delay／近零奇異點），或 `signed_log` 差；
+   - (2) 輸入特徵：建議既有 E2 特徵＋`log(k_vt)`（**不**放 `y_ref`）；
+   - (3) `y_ref=NaN` 與 4 顆校準 cell 列處置（訓練／驗證剔除、`.npz` 設 `NaN`，並同步擴充 `plan_v4_m1.py` 的 `required_scopes("ref_t3", "E2")` 與 `_calibration_cells()`）。
+2. 規格鎖定並附竄改測試通過後，執行 `REF-T3`（E2 4 折 × 5 seeds × 86 types = 1,720 runs）與 `M5-01` 誤差分析。
+
+---
+
+## 歷史接續點：Plan v4 M2 主線（M2-02 E1 ＋ M2-05 E2 L1 MLP，全量 2,150 個模型）完工並通過 1,366 Runs GO 驗證（2026-12-24）
 
 - **Git 分支 / 來源 Commit**：`plan-v4`（2,150 份 `config.json` 之 `git_commit` 全數一致為 `4f78cf8aa7ec7d1f79247bc600728ae15a89bf2a`，零修改程式碼、凍結檔與 manifests；本次僅同步 M2 正式結果與本 `HANDOFF.md` 推至 `origin/plan-v4`，未啟動 `M2-10`）。
 - **硬體 / Python 環境**：`F:\ana\envs\nldm-v4\python.exe`（conda `nldm-v4`，GTX 1070 8GB；快取位於 `F:\nldm-ann-work\data\cache\plan_v4`，stem `features_79ae211cec38_cd58daca32de`；原始模型與 `.npz` 留存 `F:\nldm-ann-work\runs\mlp_l1\` 與 `F:\nldm-ann-work\data\cache\plan_v4\m1_preds\m1\`，不進 git）。
